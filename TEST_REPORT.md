@@ -165,9 +165,76 @@ npm run dev
 
 请重点检查：
 
-1. 模型中心当前为「模拟下载」，不会写入磁盘；确认真实下载器将在 Phase 2 替换。
-2. 实验室跑一次兼容性和一次推理，确认 Mock 标注清晰、失败可理解。
+1. 模型中心的下载按钮应为禁用状态，卡片标注「下载器未实现（Phase 2）」。
+2. 实验室跑一次兼容性和一次推理，确认失败原因与「0 条测试记录」一致。
 3. 校对中心确认/无法辨认/批量确认的交互。
 4. 编辑器拆分/合并/撤销/导出，以及导出的 SRT 在播放器中的显示。
 5. 设置项刷新后是否保持。
 6. 设置页不应再出现 API Base URL / API Key / 远程端点；模型中心只应有本地模型条目。
+
+## 9. 2026-11-27 P0 数据诚实纠偏验证
+
+> 环境：macOS（本机，arm64）、Node v24、Rust 未重跑打包。
+
+### 9.1 执行的检查
+
+```bash
+npx tsc -b        # 退出码 0，无输出
+npm run build     # 退出码 0
+```
+
+```text
+dist/index.html                   0.47 kB │ gzip:   0.30 kB
+dist/assets/index-r9wYoMI_.css   55.59 kB │ gzip:   9.76 kB
+dist/assets/index-D1Sfjxld.js   459.89 kB │ gzip: 138.46 kB │ map: 2,135.16 kB
+✓ built in 1.21s
+```
+
+体积较纠偏前下降约 23 kB（删除随机指标、假下载与示例数据导入）。
+
+### 9.2 代码层验证
+
+- 全仓库 `src` 中不再存在 `mockHardware`、`mockData`、`mockLabService`、`runMockLabTest`、`startDownload` 引用。
+- `modelCatalog` 全部变体 `installed: false`；只有 Qwen3-4B GGUF 保留完整 SHA-256，其余为 `null`。
+- `labService` 任何请求都抛出 `EngineUnavailableError`，没有 `Math.random` 指标、没有写死识别文本。
+- 项目、任务、字幕、测试历史初始为空数组；只有 `VITE_DEMO_FIXTURES=true` 才加载 fixture。
+- 硬件档案为 `null`，Dashboard / Settings / 实验室显示「未检测」。
+
+### 9.3 未验证项
+
+- 未重跑 `tauri build`（上次记录：4.47 MiB）；本次仅验证前端构建。
+- 未在 Windows x64 / ARM64 构建或运行。
+- 未发起任何模型下载请求（下载器尚未实现）。
+
+### 9.4 浏览器走查（2026-11-27）
+
+`npm run dev -- --host 127.0.0.1` → `http://127.0.0.1:1420/`（HashRouter 路由，形如 `/#/projects`）。
+
+| 路由 | 结果 |
+| --- | --- |
+| `#/` | 任务队列「队列已清空」、设备全项「未检测」、最近处理记录空状态正常 |
+| `#/projects` | 0 个项目空状态 |
+| `#/models` | 6 个模型全部「未安装 / Not Tested」，下载按钮禁用 |
+| `#/lab` | 引擎未接入横幅；实点「运行兼容性测试」→ 失败、0 条测试记录、日志如实报 `Missing runtime dependency` |
+| `#/review` / `#/editor` | 「还没有可校对的字幕」/「还没有生成字幕」空状态，无死链 |
+| `#/settings` | 平台/硬件「未检测」，线程数注明来源为 WebView 报告值 |
+
+控制台无错误、无未捕获异常（仅 Vite HMR 与 React DevTools 提示）。
+
+走查中发现并修复的问题：
+
+1. 项目页 0 个项目时复用筛选空态文案「没有符合条件的项目 / 重置筛选」→ 新增独立无项目空态与「新建项目」入口。
+2. 模型中心「可用运行时」写死 Metal/CPU/CoreML/MLX 并声称「按当前平台动态生成」，与实验室「Metal 当前平台不可用」矛盾 → 改为从 `platformRuntimeAvailability` 派生，仅显示 CPU。
+3. 模型中心顶部横幅仍写「当前模型元数据与下载流程为演示数据」→ 改为「下载器未实现」。
+4. 实验室失败的占位运行把进度推到 100% → 改为保持 0%，与「未实现 / 0 条测试记录」一致。
+5. Dashboard「最近项目」0 个项目时只剩表头 → 改为空状态。
+
+修复后重跑：`npx tsc -b` 退出码 0；`npm run build` 退出码 0（`index-meH7y8jq.js` 460.42 kB / gzip 138.54 kB）。
+
+### 9.5 多模型对比失败分支
+
+原问题：失败时行状态停在「运行中」，且结束后仍把进度设为 100%。
+
+修复：`ComparePanel` 对 `EngineUnavailableError` 与未知异常都把 `running`/`queued` 行改为 `failed` 并重置进度；`setProgress(100)` 只在未被取消的正常结束路径上执行。
+
+验证方式：临时把 `modelCatalog` 的默认 `installed` 改为 `true`（仅本地，已还原），在 `#/lab` → 多模型对比 → 开始对比测试。结果：3 行全部显示「失败」，指标列为 `—`，进度条不再渲染，`历史记录 0` / `0 条测试记录`。还原后重新构建通过。

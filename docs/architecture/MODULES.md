@@ -29,9 +29,9 @@ features ─► store ─► domain
 
 ## 3. 数据层 `src/data/`
 
-- `modelCatalog.ts`：7 个模型的完整元数据；`modelById`、`installedBytes` 等纯查询。
-- `mockData.ts`：硬件画像、5 个项目、3 个任务、15 条字幕、3 条测试历史、处理活动。
-- 约定：任何 Mock 字段需能追溯到「这是演示数据」；不得写死「真实测试通过」。
+- `modelCatalog.ts`：6 个模型的元数据；`modelById`、`installedBytes` 等纯查询。所有变体 `installed: false`、`compatibility: "not_tested"`，来源未核对的 `sha256` 为 `null`。
+- `src/fixtures/demoData.ts`：示例项目/任务/字幕/测试历史，仅在 `VITE_DEMO_FIXTURES=true` 时被 store 读取。
+- 约定：示例字段必须能追溯到「这是演示数据」；不得写死「真实测试通过」、安装状态或下载进度。
 
 ## 4. 状态层 `src/store/`
 
@@ -48,19 +48,20 @@ features ─► store ─► domain
 - `addProject` 不切换 activeProject（ADR-006）。
 
 ### `modelStore`
-- 安装状态直接修改嵌套 `variants`，更新 `installed`、`downloadProgress`、`downloadState`。
-- 下载模拟使用定时器；`pauseDownload`/`cancelDownload` 必须清理定时器。
-- `addTestRun` 头插并限制历史长度。
-- 后续替换：下载进度来自 Rust 事件，测试记录来自 SQLite。
+- 只有内存中的模型目录与测试历史，没有下载定时器、假进度或假安装。
+- `removeVariant` / `setDefaultVariant` 只修改目录；安装必须等 `download_model`。
+- `addTestRun` 头插并限制历史长度；没有测量结果的运行不得写入。
+- 后续替换：下载进度来自 Rust 事件，安装状态来自磁盘，测试记录来自 SQLite。
 
 ## 5. 服务层 `src/services/`
 
 | 文件 | 职责 | 注意 |
 | --- | --- | --- |
-| `mockLabService.ts` | 模拟兼容性/推理测试，产出 `TestRun` | 失败语义必须保留；所有输出 `dataSource: "mock"` |
+| `labService.ts` | 实验室引擎占位：只记录已知事实并抛出 `EngineUnavailableError` | 不得生成 `TestRun` 或任何指标 |
+| `systemService.ts` | 硬件档案占位（`null`）与 WebView 报告的逻辑核心数 | 不得填写型号、内存、GPU 或加速后端 |
 | `desktopBridge.ts` | 检测 Tauri 环境并调用 `get_build_info` | 浏览器返回 `null`，不伪造 |
 
-`mockLabService` 使用 `AbortSignal` 支持取消；每个 `wait` 都监听 abort 并清理定时器。
+`labService` 接收 `AbortSignal`，当前实现没有异步等待，取消会抛 `LabCancelledError`。
 
 ## 6. UI 层
 
@@ -69,7 +70,7 @@ features ─► store ─► domain
 
 ### `components/layout/`
 - `AppShell`：`Outlet` + 侧边栏 + 顶栏 + 全局命令面板。
-- `Sidebar`：导航、存储占用、Mock 引擎状态；可折叠。
+- `Sidebar`：导航、模型存储占用、引擎未接入状态；可折叠。
 - `TopBar`：面包屑、搜索入口、新建项目、主题/通知。
 - `CommandPalette`：`⌘K`，页面跳转与常用动作。
 
@@ -96,5 +97,5 @@ features ─► store ─► domain
 
 - **新增页面**：创建 `features/<area>/<Name>Page.tsx` → 在 `app/navigation.ts` 加导航 → 在 `App.tsx` 注册路由 → 更新文档。
 - **新增模型**：只改 `data/modelCatalog.ts`，并确保 UI 能处理其 `category` 与兼容性。
-- **新增测试指标**：扩展 `TestMetrics`、`mockLabService.buildMetrics`、`LabResultPanel`、`HistoryPanel`、CSV/JSON 导出。
-- **接入真实引擎**：新增 `services/engineService.ts`，保持 `runMockLabTest` 签名，将 `dataSource` 改为 `"engine"`；UI 不感知差异。
+- **新增测试指标**：扩展 `TestMetrics`、真实 runner 的指标计算、`LabResultPanel`、`HistoryPanel`、CSV/JSON 导出。
+- **接入真实引擎**：新增 `services/engineService.ts`，保持 `runLabTest` 签名，解析为带实测指标的 `TestRun`（`dataSource: "engine"`）；UI 不感知差异。

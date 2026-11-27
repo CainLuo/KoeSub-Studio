@@ -53,7 +53,6 @@ export function ReviewPage() {
   const activeCueId = useProjectStore((state) => state.activeCueId);
   const cueEditLog = useProjectStore((state) => state.cueEditLog);
   const setActiveCue = useProjectStore((state) => state.setActiveCue);
-  const setActiveProject = useProjectStore((state) => state.setActiveProject);
   const updateCue = useProjectStore((state) => state.updateCue);
   const setCueStatus = useProjectStore((state) => state.setCueStatus);
   const confirmPendingCues = useProjectStore((state) => state.confirmPendingCues);
@@ -173,18 +172,7 @@ export function ReviewPage() {
           <EmptyState
             icon={<Sparkles size={18} />}
             title="该项目还没有可校对的字幕"
-            description="Phase 1 的样片字幕仅包含「雨の音 · 第 1 话」。真实项目会在多模型识别完成后进入校对队列。"
-            action={
-              <Button
-                variant="primary"
-                onClick={() => {
-                  setActiveProject("p-002");
-                  pushToast({ tone: "info", title: "已切换到样片项目", description: "雨の音 · 第 1 话" });
-                }}
-              >
-                打开样片项目
-              </Button>
-            }
+            description="字幕来自真实 ASR 流水线，尚未实现（Phase 6–8）。这里不会显示示例字幕。"
           />
         </Panel>
       </div>
@@ -196,7 +184,7 @@ export function ReviewPage() {
       <SectionHeading
         eyebrow="Review Center"
         title="原文校对中心"
-        description={`${project?.title ?? "样片"} · 多模型差异先校对，再对齐、再翻译。LLM 只提供建议，不能覆盖原文。`}
+        description={`${project?.title ?? "未选择项目"} · 多模型差异先校对，再对齐、再翻译。LLM 只提供建议，不能覆盖原文。`}
         actions={
           <>
             <div className="flex items-center gap-2 rounded-[8px] border border-line bg-panel px-3 py-1.5">

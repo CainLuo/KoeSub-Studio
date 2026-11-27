@@ -98,7 +98,7 @@ export function LabConfigPanel({
         icon={<SlidersHorizontal size={14} />}
         title="测试配置"
         description="只展示当前平台与模型真正可用的组合"
-        actions={<Badge tone="warn">Mock 引擎</Badge>}
+        actions={<Badge tone="warn">引擎未接入</Badge>}
       />
       <div className="space-y-3.5 px-4 pb-4">
         <div>
@@ -238,7 +238,7 @@ export function LabConfigPanel({
             <Field
               label="人工校对参考文本"
               htmlFor="lab-reference"
-              hint="提供参考文本后，测试会计算 CER / WER（模拟）。"
+              hint="提供参考文本后，真实引擎会计算 CER / WER；引擎接入前不产生任何指标。"
             >
               <Textarea
                 id="lab-reference"
@@ -329,13 +329,13 @@ export function LabConfigPanel({
               onClick={() =>
                 pushToast({
                   tone: "info",
-                  title: "测试参数说明",
-                  description: "Phase 1 的测试在本地模拟，不会调用真实模型引擎。",
+                  title: "为什么测试会失败",
+                  description: "推理引擎尚未实现（Phase 4）。运行只会返回 Missing runtime dependency，不会加载模型或生成指标。",
                 })
               }
               className="mt-1.5 w-full text-center text-[10px] text-ink-3 transition-colors hover:text-ink-2"
             >
-              为什么显示模拟数据？
+              为什么无法运行？
             </button>
           )}
         </div>

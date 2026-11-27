@@ -23,7 +23,7 @@ export function TopBar() {
         <span className="text-ink-3/50">/</span>
         <span className="truncate text-[12px] font-medium text-ink">{current?.label ?? "页面"}</span>
         <Badge tone="warn" className="ml-1 hidden md:inline-flex">
-          模拟数据
+          引擎未接入
         </Badge>
       </div>
 

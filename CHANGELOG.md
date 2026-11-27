@@ -2,6 +2,59 @@
 
 所有重要变更记录在此。格式参考 Keep a Changelog，版本遵循语义化版本。
 
+## [Unreleased] — 2026-11-27（P0 数据诚实纠偏）
+
+按 `PROJECT_AUDIT.md` §6 的 P0 表清除以 Mock 冒充业务状态的实现；UI、设计系统、领域纯函数与失败语义保留。
+
+### 变更
+
+- 示例数据 `src/data/mockData.ts` → `src/fixtures/demoData.ts`，由 `demoFixturesEnabled`（`VITE_DEMO_FIXTURES`）控制，默认不加载；项目/任务/字幕/测试历史初始为空。
+- `mockLabService.ts` → `labService.ts`：删除随机 RTF/内存/CER/WER 与写死识别文本，任何请求抛出 `Missing runtime dependency`，不产生指标或测试记录。
+- `modelStore`：删除 `setInterval` 假下载、假 SHA-256 校验提示与暂停/续传/取消 action；测试历史默认为空。
+- `modelCatalog`：`installed` 全部 `false`，删除预置 38% 暂停状态，兼容性全部 `not_tested`，未核对来源的 `sha256` 改为 `null` 并禁用下载。
+- 硬件：删除 `mockHardware`，新增 `src/services/systemService.ts`（档案为 `null`）；Dashboard/Settings/实验室显示「未检测」，Metal/MLX/CoreML 不再声称可用。
+- `NewProjectModal`：删除复制样片音轨的假检测与写死文件路径，改为 `NOT_IMPLEMENTED` 提示。
+- 原文校对与字幕编辑的空状态：删除「打开样片项目」跳转按钮与样片文案，改为说明真实流水线未实现（Phase 6–8）。
+- `engineState` 去掉 `"mock"`；`ModelVariant.sha256` 改为 `string | null`；`HardwareProfile.dataSource` 只剩 `"detected"`。
+- 下载按钮在 `download_model` 实现前禁用并显示 `NOT_IMPLEMENTED`。
+
+### 文档
+
+- 消除 WORK_SPEC 第五节列出的冲突：`AGENTS.md` 阶段状态与 Mock 表述、`README.md` 能力表、`docs/architecture/MODEL_COMPATIBILITY.md` 的「远程 API 可用」与虚构兼容性表、`docs/development/PHASE_01_UI.md` 目标段、根 `PROJECT_SPEC.md` 与规格 24.5。
+- 规格 24.5 改为「`docs/PROJECT_SPEC.md` 为唯一权威完整规格，根目录仅索引」，记录 ADR-015。
+- 新增 `CLAUDE.md`（编码行为准则）；更新 `ARCHITECTURE.md`、`docs/architecture/{MODULES,DATA_FLOW,ERROR_HANDLING}.md`、`TASKS.md`、`DEVELOPMENT_PLAN.md`、`TEST_REPORT.md` §9。
+
+### 验证
+
+- `npx tsc -b` 退出码 0；`npm run build` 退出码 0（459.89 kB / gzip 138.46 kB）。
+
+### 走查修复（同日）
+
+- `ProjectsPage` / `DashboardPage`：0 个项目时不再显示「没有符合条件的项目」或空表头，改为独立空状态。
+- `ModelCenterPage`：「可用运行时」改为从 `platformRuntimeAvailability` 派生（当前仅 CPU）；顶部横幅由「演示数据」改为「下载器未实现」。
+- `labService` / `useLabRunner`：未实现的测试不再把进度推到 100%，保持 0% 以匹配「未执行」。
+- `AGENTS.md`：顶部增加「第 0 步：先读 `CLAUDE.md`」。
+- `ComparePanel`：多模型对比失败时把 `running`/`queued` 行改为「失败」并重置进度，不再停在「运行中」或显示 100%。
+
+## [Unreleased] — 2026-11-27
+
+规格合规性审查（依据修订后的 `docs/PROJECT_SPEC.md` 与 `docs/WORK_SPEC.md`），未改动业务代码。
+
+### 新增
+
+- `PROJECT_AUDIT.md`：当前进度、与规格第 1–24 章的差异、假数据与假状态清单（文件级）、代码质量问题、保护清单、P0–P3 纠偏方案。
+
+### 变更
+
+- `TASKS.md`：阶段状态改为「UI 与构建完成，但数据诚实不满足第 24.1 章」，下一次第一件事改为 P0 数据诚实纠偏。
+- 审查结论：Phase 1 在 Mock 状态清除前不得标记 `COMPLETED`；模型目录中的假安装状态、假兼容性结论与截断 SHA-256 需先清理。
+
+### 已知问题（未修复）
+
+- 应用状态由 Mock 驱动（`src/data/mockData.ts`、`mockLabService.ts`、`modelStore.ts`、`labConfig.ts`）。
+- 无 SQLite 持久化，项目/字幕/模型状态刷新即丢。
+- 缺 `docs/` 下规格第 21 章要求的 6 份文档。
+
 ## [0.1.0] — 2026-11-26
 
 Phase 1：完整 UI、交互与 Mock 引擎。

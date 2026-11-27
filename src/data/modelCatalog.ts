@@ -3,24 +3,28 @@ import type { ModelRecord, ModelVariant } from "@/domain/types";
 const GB = 1024 ** 3;
 const MB = 1024 ** 2;
 
-function variant(input: Omit<ModelVariant, "installed" | "downloadState"> & {
-  installed?: boolean;
-  downloadState?: ModelVariant["downloadState"];
-}): ModelVariant {
+function variant(
+  input: Omit<ModelVariant, "installed" | "downloadState" | "downloadProgress">,
+): ModelVariant {
   return {
-    installed: input.installed ?? false,
-    downloadState: input.downloadState ?? "idle",
-    downloadProgress: input.downloadProgress ?? 0,
+    installed: false,
+    downloadState: "idle",
+    downloadProgress: 0,
     ...input,
   };
 }
 
+const UNVERIFIED_SOURCE =
+  "文件清单、大小与 SHA-256 尚未核对，也未经本机实测；下载保持禁用，兼容性记为 not_tested。";
+
 /**
- * Phase 1 catalogue.
+ * Model catalogue.
  *
- * Every compatibility value below is a placeholder from the product plan, not a
- * measured result. `engineState: "mock"` and the UI banner make that explicit;
- * Phase 2 will replace these rows with device-detection output.
+ * Nothing is installed and no compatibility result has been measured: every
+ * variant is `not_tested` until the Model Test Lab runs on this device. Entries
+ * whose files and hashes could not be verified carry `sha256: null`, which the
+ * UI uses to disable downloads. Only the Qwen3-4B GGUF row has a checked source
+ * (repository size + full LFS SHA-256).
  */
 export const modelCatalog: ModelRecord[] = [
   {
@@ -31,7 +35,7 @@ export const modelCatalog: ModelRecord[] = [
     architecture: "Whisper large-v3 日语微调",
     version: "2.2",
     description:
-      "面向日语对白优化的 Whisper 微调模型，作为日语识别基线与交叉识别模型。通过 ggml 格式在 whisper.cpp 中运行。",
+      "面向日语对白优化的 Whisper 微调模型，作为日语识别基线与交叉识别模型。计划通过 ggml 格式在 whisper.cpp 中运行；ggml 转换产物的发布位置尚未核对。",
     languages: ["日语", "英语"],
     operatingSystems: ["macOS 15+", "Windows 10+"],
     cpuArchitectures: ["arm64", "x86_64"],
@@ -41,41 +45,43 @@ export const modelCatalog: ModelRecord[] = [
     license: "Apache-2.0",
     sourceUrl: "https://huggingface.co/kotoba-tech/kotoba-whisper-v2.2",
     defaultVariantId: "kotoba-q5_1",
-    engineState: "mock",
+    engineState: "coming_soon",
     variants: [
       variant({
         id: "kotoba-fp16",
         quantization: "fp16",
         sizeBytes: 1.55 * GB,
         files: ["ggml-model-fp16.bin"],
-        sha256: "9f2c…a71d",
-        downloadUrl: "https://huggingface.co/kotoba-tech/kotoba-whisper-v2.2/resolve/main/ggml-model-fp16.bin",
+        sha256: null,
+        downloadUrl:
+          "https://huggingface.co/kotoba-tech/kotoba-whisper-v2.2/resolve/main/ggml-model-fp16.bin",
         runtimes: ["cpu", "metal", "vulkan"],
-        compatibility: "supported_accelerated",
-        compatibilityNote: "macOS Metal 推理验证通过；Windows Vulkan 待验证。",
-        installed: true,
+        compatibility: "not_tested",
+        compatibilityNote: UNVERIFIED_SOURCE,
       }),
       variant({
         id: "kotoba-q8_0",
         quantization: "q8_0",
         sizeBytes: 830 * MB,
         files: ["ggml-model-q8_0.bin"],
-        sha256: "4b18…c02e",
-        downloadUrl: "https://huggingface.co/kotoba-tech/kotoba-whisper-v2.2/resolve/main/ggml-model-q8_0.bin",
+        sha256: null,
+        downloadUrl:
+          "https://huggingface.co/kotoba-tech/kotoba-whisper-v2.2/resolve/main/ggml-model-q8_0.bin",
         runtimes: ["cpu", "metal"],
-        compatibility: "supported",
-        installed: true,
+        compatibility: "not_tested",
+        compatibilityNote: UNVERIFIED_SOURCE,
       }),
       variant({
         id: "kotoba-q5_1",
         quantization: "q5_1",
         sizeBytes: 592 * MB,
         files: ["ggml-model-q5_1.bin"],
-        sha256: "e3d7…88b1",
-        downloadUrl: "https://huggingface.co/kotoba-tech/kotoba-whisper-v2.2/resolve/main/ggml-model-q5_1.bin",
+        sha256: null,
+        downloadUrl:
+          "https://huggingface.co/kotoba-tech/kotoba-whisper-v2.2/resolve/main/ggml-model-q5_1.bin",
         runtimes: ["cpu", "metal"],
-        compatibility: "supported",
-        installed: true,
+        compatibility: "not_tested",
+        compatibilityNote: UNVERIFIED_SOURCE,
       }),
     ],
   },
@@ -87,7 +93,7 @@ export const modelCatalog: ModelRecord[] = [
     architecture: "Qwen3 音频编码器 + 文本解码器",
     version: "1.7B",
     description:
-      "通义千问官方日语 ASR 模型，长音频识别能力较强，适合与 Kotoba Whisper 交叉比对。需要通过 Transformers / qwen-asr 运行时加载，不能直接用于 whisper.cpp。",
+      "通义千问官方日语 ASR 模型，长音频识别能力较强，计划与 Kotoba Whisper 交叉比对。需要通过 Transformers / qwen-asr 运行时加载，不能直接用于 whisper.cpp。",
     languages: ["日语", "中文", "英语", "多语言"],
     operatingSystems: ["macOS 15+", "Windows 10+"],
     cpuArchitectures: ["arm64", "x86_64"],
@@ -104,32 +110,33 @@ export const modelCatalog: ModelRecord[] = [
         quantization: "fp16",
         sizeBytes: 3.4 * GB,
         files: ["model.safetensors", "config.json", "tokenizer.json"],
-        sha256: "6a41…f903",
+        sha256: null,
         downloadUrl: "https://huggingface.co/Qwen/Qwen3-ASR-1.7B",
         runtimes: ["cpu", "metal", "vulkan"],
-        compatibility: "experimental",
-        compatibilityNote: "PyTorch MPS 路线可加载，长音频稳定性待测。",
-        installed: true,
+        compatibility: "not_tested",
+        compatibilityNote: UNVERIFIED_SOURCE,
       }),
       variant({
         id: "qwen1.7b-int8",
         quantization: "int8",
         sizeBytes: 1.9 * GB,
         files: ["model-int8.safetensors"],
-        sha256: "c07b…21a4",
+        sha256: null,
         downloadUrl: "https://huggingface.co/Qwen/Qwen3-ASR-1.7B",
         runtimes: ["cpu", "metal"],
         compatibility: "not_tested",
+        compatibilityNote: "量化文件是否存在尚未核对；该仓库未声明 int8 发布清单。",
       }),
       variant({
         id: "qwen1.7b-int4",
         quantization: "int4",
         sizeBytes: 982 * MB,
         files: ["model-int4.safetensors"],
-        sha256: "12fe…a5c8",
+        sha256: null,
         downloadUrl: "https://huggingface.co/Qwen/Qwen3-ASR-1.7B",
         runtimes: ["mlx", "cpu"],
         compatibility: "not_tested",
+        compatibilityNote: "量化文件是否存在尚未核对；MLX 运行时尚未接入。",
       }),
     ],
   },
@@ -158,15 +165,11 @@ export const modelCatalog: ModelRecord[] = [
         quantization: "fp16",
         sizeBytes: 1.28 * GB,
         files: ["model.safetensors", "config.json"],
-        sha256: "77c9…d310",
+        sha256: null,
         downloadUrl: "https://huggingface.co/Qwen/Qwen3-ASR-0.6B",
         runtimes: ["cpu", "metal", "vulkan"],
         compatibility: "not_tested",
-        installed: false,
-        // Demo state: paused mid-download so "resume" can be exercised without
-        // pretending a download is actively running on page load.
-        downloadState: "paused",
-        downloadProgress: 38,
+        compatibilityNote: UNVERIFIED_SOURCE,
       }),
     ],
   },
@@ -195,12 +198,11 @@ export const modelCatalog: ModelRecord[] = [
         quantization: "fp16",
         sizeBytes: 1.3 * GB,
         files: ["model.safetensors", "config.json"],
-        sha256: "a19e…7b42",
+        sha256: null,
         downloadUrl: "https://huggingface.co/Qwen/Qwen3-ForcedAligner-0.6B",
         runtimes: ["cpu", "metal"],
-        compatibility: "experimental",
-        compatibilityNote: "日语对齐可用性尚未完成正式测试。",
-        installed: true,
+        compatibility: "not_tested",
+        compatibilityNote: UNVERIFIED_SOURCE,
       }),
     ],
   },
@@ -212,7 +214,7 @@ export const modelCatalog: ModelRecord[] = [
     architecture: "轻量级语音活动检测网络",
     version: "5.1",
     description:
-      "检测语音与静音区间，为智能切片提供边界。使用 ONNX Runtime 版本以避免 Python 依赖。",
+      "检测语音与静音区间，为智能切片提供边界。计划使用 ONNX Runtime 版本以避免 Python 依赖。",
     languages: ["语言无关"],
     operatingSystems: ["macOS 15+", "Windows 10+"],
     cpuArchitectures: ["arm64", "x86_64"],
@@ -222,18 +224,20 @@ export const modelCatalog: ModelRecord[] = [
     license: "MIT",
     sourceUrl: "https://github.com/snakers4/silero-vad",
     defaultVariantId: "silero-onnx",
-    engineState: "mock",
+    engineState: "coming_soon",
     variants: [
       variant({
         id: "silero-onnx",
         quantization: "onnx",
         sizeBytes: 2.2 * MB,
         files: ["silero_vad.onnx"],
-        sha256: "d1f2…90ac",
-        downloadUrl: "https://github.com/snakers4/silero-vad/raw/master/src/silero_vad/data/silero_vad.onnx",
+        sha256: null,
+        // The repository path/branch referenced here may have moved; unverified.
+        downloadUrl:
+          "https://github.com/snakers4/silero-vad/raw/master/src/silero_vad/data/silero_vad.onnx",
         runtimes: ["onnxruntime", "cpu"],
-        compatibility: "supported_cpu",
-        installed: true,
+        compatibility: "not_tested",
+        compatibilityNote: "下载路径与哈希尚未核对；Silero VAD 运行时尚未接入。",
       }),
     ],
   },

@@ -200,22 +200,35 @@ export function ProjectsPage() {
 
       {filtered.length === 0 ? (
         <Panel>
-          <EmptyState
-            icon={<SearchX size={18} />}
-            title="没有符合条件的项目"
-            description="尝试清空搜索关键词，或切换到其他状态筛选。"
-            action={
-              <Button
-                variant="secondary"
-                onClick={() => {
-                  setQuery("");
-                  setStatusFilter("all");
-                }}
-              >
-                重置筛选
-              </Button>
-            }
-          />
+          {projects.length === 0 ? (
+            <EmptyState
+              icon={<Captions size={18} />}
+              title="还没有项目"
+              description="导入视频并新建项目后，识别、对齐与翻译结果会出现在这里。"
+              action={
+                <Button variant="primary" icon={<Plus size={13} />} onClick={() => setSearchParams({ new: "1" })}>
+                  新建项目
+                </Button>
+              }
+            />
+          ) : (
+            <EmptyState
+              icon={<SearchX size={18} />}
+              title="没有符合条件的项目"
+              description="尝试清空搜索关键词，或切换到其他状态筛选。"
+              action={
+                <Button
+                  variant="secondary"
+                  onClick={() => {
+                    setQuery("");
+                    setStatusFilter("all");
+                  }}
+                >
+                  重置筛选
+                </Button>
+              }
+            />
+          )}
         </Panel>
       ) : view === "grid" ? (
         <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">

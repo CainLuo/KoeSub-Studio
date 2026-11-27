@@ -1,9 +1,9 @@
 /**
  * Domain types shared by the UI layer and (future) Tauri command bridge.
  *
- * These mirror the intended Rust contracts. Phase 1 feeds them with mock
- * adapters, but the shapes are already the ones the backend will return, so no
- * page needs to be rewritten when real engines arrive.
+ * These mirror the intended Rust contracts. No adapter fills them with invented
+ * values: unavailable data stays `null`, and missing capabilities are reported
+ * as unsupported rather than simulated.
  */
 
 export type ModelCategory = "asr" | "aligner" | "vad" | "llm" | "translation";
@@ -55,10 +55,11 @@ export interface ModelVariant {
   sizeBytes: number;
   /** Files that make up the variant, for download + integrity display. */
   files: string[];
-  sha256: string;
+  /** `null` means the hash has not been verified; downloads must stay disabled. */
+  sha256: string | null;
   downloadUrl: string;
   runtimes: RuntimeBackend[];
-  /** Measured compatibility on the current device; mock data marks provenance. */
+  /** Measured compatibility on the current device; unmeasured stays `not_tested`. */
   compatibility: CompatibilityStatus;
   compatibilityNote?: string;
   installed: boolean;
@@ -84,8 +85,8 @@ export interface ModelRecord {
   sourceUrl: string;
   defaultVariantId: string;
   variants: ModelVariant[];
-  /** Whether this entry is wired to a real engine, a mock, or not yet built. */
-  engineState: "mock" | "available" | "coming_soon";
+  /** Whether this entry is wired to a real engine or not built yet. */
+  engineState: "available" | "coming_soon";
 }
 
 export type ProjectStatus =
@@ -239,7 +240,7 @@ export interface HardwareProfile {
   gpuModel: string;
   acceleration: string[];
   detectedAt: string;
-  dataSource: "mock" | "detected";
+  dataSource: "detected";
 }
 
 export interface AppSettings {

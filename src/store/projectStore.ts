@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import type { BackgroundJob, CueEditEntry, CueStatus, Project, SubtitleCue } from "@/domain/types";
-import { mockCues, mockJobs, mockProjects } from "@/data/mockData";
+import { demoCues, demoFixturesEnabled, demoJobs, demoProjects } from "@/fixtures";
 import { clamp } from "@/lib/format";
 
 const HISTORY_LIMIT = 50;
@@ -99,11 +99,12 @@ function makeEditEntry(
 }
 
 export const useProjectStore = create<ProjectState>()((set, get) => ({
-  projects: mockProjects,
-  jobs: mockJobs,
-  cues: mockCues,
-  activeProjectId: "p-002",
-  activeCueId: "c-004",
+  // Real state starts empty; demo rows exist only under VITE_DEMO_FIXTURES.
+  projects: demoFixturesEnabled ? demoProjects : [],
+  jobs: demoFixturesEnabled ? demoJobs : [],
+  cues: demoFixturesEnabled ? demoCues : [],
+  activeProjectId: demoFixturesEnabled ? "p-002" : "",
+  activeCueId: demoFixturesEnabled ? "c-004" : "",
   past: [],
   future: [],
   cueEditLog: [],
@@ -294,8 +295,8 @@ export const useProjectStore = create<ProjectState>()((set, get) => ({
       asrModels: [],
       audioTracks: [],
     };
-    // Do not switch the active project: sample subtitles in this phase belong
-    // only to the demo project, and switching would display unrelated cues.
+    // Do not switch the active project: cues belong to the demo fixture only,
+    // so switching would display unrelated subtitles.
     set({ projects: [project, ...state.projects] });
     return id;
   },

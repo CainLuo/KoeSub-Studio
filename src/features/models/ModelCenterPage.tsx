@@ -9,10 +9,16 @@ import {
   Puzzle,
   Trash2,
 } from "lucide-react";
-import type { ModelCategory, ModelRecord } from "@/domain/types";
+import type { ModelCategory, ModelRecord, RuntimeBackend } from "@/domain/types";
 import { installedBytes, modelById } from "@/data/modelCatalog";
 import { formatBytes, truncateMiddle } from "@/lib/format";
-import { modelCategoryLabels, modelCategoryOrder, modelCategoryShortLabels } from "@/domain/labels";
+import {
+  modelCategoryLabels,
+  modelCategoryOrder,
+  modelCategoryShortLabels,
+  runtimeLabels,
+} from "@/domain/labels";
+import { platformRuntimeAvailability } from "@/features/lab/labConfig";
 import { useModelStore } from "@/store/modelStore";
 import { useAppStore } from "@/store/appStore";
 import { SectionHeading } from "@/components/ui/Panel";
@@ -27,6 +33,12 @@ import { ModelCard } from "@/features/models/ModelCard";
 import { ModelDetailModal } from "@/features/models/ModelDetailModal";
 
 type CategoryFilter = "all" | ModelCategory;
+
+// Only backends that are actually usable on this machine; the rest stay hidden
+// until `get_hardware_profile` (Phase 2) verifies them.
+const availableRuntimes = (Object.keys(platformRuntimeAvailability) as RuntimeBackend[]).filter(
+  (backend) => platformRuntimeAvailability[backend].available,
+);
 
 export function ModelCenterPage() {
   const navigate = useNavigate();
@@ -126,8 +138,8 @@ export function ModelCenterPage() {
       <div className="flex items-center gap-2.5 rounded-[10px] border border-warn/20 bg-warn/[0.045] px-3.5 py-2.5">
         <Puzzle size={14} className="shrink-0 text-warn" />
         <p className="flex-1 text-[11px] leading-relaxed text-ink-2">
-          <span className="font-medium text-warn">Phase 2 预告：</span>
-          当前模型元数据与下载流程为演示数据。真实设备检测、SHA256 校验与断点续传将在下一阶段接入 Rust 后端。
+          <span className="font-medium text-warn">下载器未实现：</span>
+          模型目录为静态元数据，下载、SHA-256 校验与断点续传将在 Phase 2 接入 Rust 后端；在此之前下载按钮保持禁用。
         </p>
         <div className="hidden items-center gap-2 text-[10px] text-ink-3 sm:flex">
           <Database size={11} />
@@ -160,11 +172,11 @@ export function ModelCenterPage() {
             <Puzzle size={12} /> 可用运行时
           </div>
           <div className="mt-1.5 flex flex-wrap gap-1">
-            {["Metal", "CPU", "CoreML", "MLX"].map((runtime) => (
-              <Badge key={runtime} tone="accent">{runtime}</Badge>
+            {availableRuntimes.map((backend) => (
+              <Badge key={backend} tone="accent">{runtimeLabels[backend]}</Badge>
             ))}
           </div>
-          <div className="mt-1 text-[10px] text-ink-3">按当前平台动态生成</div>
+          <div className="mt-1 text-[10px] text-ink-3">仅列出已确认可用后端；设备检测尚未接入</div>
         </Panel>
         <Panel className="p-3.5">
           <div className="flex items-center gap-2 text-[10.5px] text-ink-3">

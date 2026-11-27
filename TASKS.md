@@ -1,8 +1,29 @@
 # TASKS
 
 > 更新时间：2026-11-27
-> 当前阶段：**Phase 1 — UI Preview**
-> 阶段状态：**NEEDS_REVIEW**（实现与构建完成，等待人工启动验收）
+> 当前阶段：**Phase 1 — UI Preview（P0 数据诚实纠偏已完成）**
+> 阶段状态：**NEEDS_REVIEW**（UI、构建与数据诚实已符合第 24.1 章；仍缺 SQLite 与真实能力，等待人工验收）
+
+## 0. 最新结论（2026-11-27 合规审查）
+
+已按 `docs/WORK_SPEC.md` 完成审查，报告见根目录 `PROJECT_AUDIT.md`。要点：
+
+- 构建与类型检查仍通过（`tsc -b` 退出码 0，`vite build` 退出码 0）。
+- 真实后端只有 `get_build_info`；**无 SQLite**（Phase 1 完成清单要求「SQLite 基础」）。
+- 应用状态由 Mock 驱动，新规格第 24.1/21.1.5 章明确禁止；模型目录存在假安装状态、假兼容性结论与截断 SHA-256。
+- 无外部 LLM/API 依赖，这点符合 ADR-014。
+- 缺 `docs/UI_SPEC.md`、`docs/PLATFORM_SUPPORT.md`、`docs/ROADMAP.md`、`docs/TECHNICAL_RISKS.md`、`docs/ARCHITECTURE.md`、`docs/MODEL_COMPATIBILITY.md`；`AGENTS.md`、`README.md`、`MODEL_COMPATIBILITY.md` 有旧要求残留。
+- Phase 1 在 Mock 清除前不应标记 `COMPLETED`。
+
+### 0.1 P0 执行结果（2026-11-27）
+
+- 示例数据移入 `src/fixtures/`，默认不加载；store 初始为空数组。
+- 模型目录：`installed` 全部 `false`，兼容性全部 `not_tested`，未核对来源的 `sha256` 为 `null`（下载禁用）。
+- `labService` 只抛 `Missing runtime dependency`，不生成指标与测试记录；假下载定时器与假校验提示删除。
+- 硬件档案为 `null`，所有界面显示「未检测」；Metal/MLX/CoreML 不再声称可用。
+- 文档冲突已按 WORK_SPEC 第五节消除：`AGENTS.md`、`README.md`、`MODEL_COMPATIBILITY.md`、`PHASE_01_UI.md`、根 `PROJECT_SPEC.md` 与规格 24.5 / ADR-015。
+- 验证：`npx tsc -b` 退出码 0；`npm run build` 退出码 0（459.89 kB / gzip 138.46 kB）。
+- 浏览器走查（详见 `TEST_REPORT.md` §9.4）发现并修复 5 处：项目页无项目空态文案、模型中心写死的「可用运行时」与旧「演示数据」横幅、实验室失败却显示 100% 进度、Dashboard 最近项目空表。修复后 `tsc -b` / `build` 均退出码 0（460.42 kB / gzip 138.54 kB）。
 
 ## 1. 当前完成位置
 
@@ -12,13 +33,13 @@ Phase 1 全部子任务已完成：
 | --- | --- | --- |
 | 1.1 项目初始化与依赖 | 完成 | Vite 7 / React 19 / Tailwind 4 / Tauri 2 |
 | 1.2 设计系统与主题 | 完成 | CSS 变量 + `@theme`，暗/浅色、密度、减少动画 |
-| 1.3 领域类型与 Mock 数据 | 完成 | 6 个模型、5 个项目、15 条字幕、3 条历史测试 |
+| 1.3 领域类型与示例数据 | 完成 | 类型完整；示例数据移入 `src/fixtures/`，默认不加载 |
 | 1.4 状态管理 | 完成 | app / project / model 三个 store |
 | 1.5 UI 原子组件与布局 | 完成 | 侧边栏、顶栏、命令面板、Toast |
 | 1.6 工作台 | 完成 | 统计、任务控制、设备、项目、模型、活动 |
 | 1.7 项目页 | 完成 | 搜索/筛选/排序/网格列表/新建项目 |
-| 1.8 模型中心 | 完成 | 分类、安装、下载控制、详情、删除 |
-| 1.9 模型实验室 | 完成 | 单测、对比、历史、导出、取消 |
+| 1.8 模型中心 | 完成 | 分类、详情、兼容性；安装/下载为 `NOT_IMPLEMENTED` |
+| 1.9 模型实验室 | 完成 | 配置、运行、日志、取消、历史；引擎未接入，运行返回 `Missing runtime dependency` |
 | 1.10 原文校对中心 | 完成 | 双模型差异、编辑、批量确认、快捷键 |
 | 1.11 字幕编辑器 | 完成 | 编辑、时间码、拆分合并、撤销重做、质量检查、SRT |
 | 1.12 设置 | 完成 | 全部接入 appStore 并持久化 |
@@ -27,6 +48,15 @@ Phase 1 全部子任务已完成：
 | 1.15 严格类型与构建验证 | 完成 | `tsc -b`、`vite build`、`tauri build` |
 
 ## 2. 本轮验证结果
+
+### 2026-11-27 P0 纠偏后
+
+- `npx tsc -b`：通过，0 错误。
+- `npm run build`：通过，`index-D1Sfjxld.js` 459.89 kB（gzip 138.46 kB）。
+- 已在浏览器走查 7 个路由的空状态与实验室失败流程，控制台无错误；发现 5 处问题并已修复，修复后 `index-meH7y8jq.js` 460.42 kB（gzip 138.54 kB）。
+- 多模型对比失败分支已修复并实测（临时置 `installed: true` 后跑一次，已还原）：行状态改为「失败」，进度不再置 100%，历史仍为 0。见 `TEST_REPORT.md` §9.5。
+
+### Phase 1 交付时
 
 - `npx tsc -b`：通过，0 错误。
 - `npm run build`：通过，产物 486 KB（gzip 146 KB）。
@@ -37,6 +67,7 @@ Phase 1 全部子任务已完成：
 ## 3. 尚未完成 / 已知限制
 
 - 真实 ASR、VAD、对齐、翻译均未实现（按计划属于 Phase 4–9）。
+- 模型下载器、真实设备检测、实验室推理引擎均未实现，界面显示 `NOT_IMPLEMENTED`。
 - 项目、字幕、模型安装状态仅存于内存，刷新即重置。
 - 导出使用浏览器下载，不是原生保存对话框。
 - 无自动化测试套件（Vitest / Playwright 尚未引入）。
@@ -50,6 +81,7 @@ Phase 1 全部子任务已完成：
 
 ## 5. 下一次启动第一件事
 
+0. **P0 数据诚实纠偏** —— 已于 2026-11-27 完成，见 §0.1。
 1. 按 ADR-014 执行 **Phase 2A：真实模型下载**：
    - 在 `src-tauri` 增加 `download_model` / `cancel_download` 命令，流式写入 `.part`，支持 Range 续传；
    - 下载完成后校验 SHA-256，失败必须删除临时文件并报错；

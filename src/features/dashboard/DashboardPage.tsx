@@ -7,12 +7,11 @@ import {
   Clock3,
   FlaskConical,
   ListChecks,
-  Mic,
   Sparkles,
   TriangleAlert,
   Workflow,
 } from "lucide-react";
-import { mockHardware } from "@/data/mockData";
+import { hardwareProfile } from "@/services/systemService";
 import { installedBytes } from "@/data/modelCatalog";
 import { formatBytes, formatClock, formatRelative } from "@/lib/format";
 import { pipelineStageLabels } from "@/domain/labels";
@@ -35,37 +34,6 @@ const statusModels: Array<{ modelId: string; category: ModelCategory }> = [
   { modelId: "silero-vad", category: "vad" },
   { modelId: "qwen3-forced-aligner-0.6b", category: "aligner" },
   { modelId: "qwen3-4b-gguf", category: "llm" },
-];
-
-const recentActivity = [
-  {
-    icon: Mic,
-    tone: "text-accent bg-accent/10 border-accent/15",
-    title: "Qwen3-ASR-1.7B 完成切片 6/12",
-    detail: "夜明けのオフィス · 第 3 话 · 识别 24 条对白",
-    time: "12 分钟前",
-  },
-  {
-    icon: Sparkles,
-    tone: "text-info bg-info/10 border-info/15",
-    title: "翻译批次 4/18 完成",
-    detail: "雨の音 · 第 1 话 · Qwen3-4B",
-    time: "26 分钟前",
-  },
-  {
-    icon: Boxes,
-    tone: "text-good bg-good/10 border-good/15",
-    title: "Kotoba Whisper v2.2 Q5_1 已安装",
-    detail: "SHA256 校验通过 · 592 MB",
-    time: "1 小时前",
-  },
-  {
-    icon: Captions,
-    tone: "text-ink-2 bg-panel-3 border-line",
-    title: "导出 japanese_chinese.srt",
-    detail: "取材记录 · 2026-11-18 · 186 条字幕",
-    time: "3 天前",
-  },
 ];
 
 export function DashboardPage() {
@@ -110,8 +78,8 @@ export function DashboardPage() {
       <div className="flex items-start gap-2.5 rounded-[10px] border border-warn/20 bg-warn/[0.045] px-3.5 py-2.5">
         <FlaskConical size={14} className="mt-px shrink-0 text-warn" />
         <p className="flex-1 text-[11px] leading-relaxed text-ink-2">
-          <span className="font-medium text-warn">Phase 1 · UI 预览。</span>{" "}
-          任务进度、模型指标与硬件信息均为模拟数据，应用不会启动真实推理。模型测试结果会明确标记为 Mock。
+          <span className="font-medium text-warn">引擎未接入。</span>{" "}
+          项目、任务与测试记录从真实空状态开始；设备检测、模型下载与实验室推理尚未实现，界面会标明 NOT_IMPLEMENTED。
         </p>
         <button
           onClick={() => navigate("/lab")}
@@ -134,7 +102,7 @@ export function DashboardPage() {
           label="待校对字幕"
           value={String(pendingReviews)}
           unit="条"
-          hint="跨 2 个项目 · 37 条高优先级差异"
+          hint="来自当前项目记录"
           icon={<ListChecks size={14} />}
           tone="warn"
         />
@@ -142,7 +110,7 @@ export function DashboardPage() {
           label="已安装模型"
           value={String(installedVariants.length)}
           unit="个变体"
-          hint={`${formatBytes(installedBytes(models))} 本地占用 · 4 类引擎`}
+          hint={`${formatBytes(installedBytes(models))} 本地占用`}
           icon={<Boxes size={14} />}
           tone="good"
         />
@@ -150,7 +118,7 @@ export function DashboardPage() {
           label="已交付字幕"
           value={String(completedProjects.length)}
           unit="个项目"
-          hint={`${sampleConfirmed} 条本次样板已确认 · 本周 +1`}
+          hint={`${sampleConfirmed} 条字幕已确认`}
           icon={<Captions size={14} />}
           tone="info"
         />
@@ -180,7 +148,7 @@ export function DashboardPage() {
             )}
           </div>
         </Panel>
-        <HardwarePanel hardware={mockHardware} />
+        <HardwarePanel hardware={hardwareProfile} />
       </div>
 
       <div className="grid grid-cols-1 gap-3 xl:grid-cols-3">
@@ -196,7 +164,16 @@ export function DashboardPage() {
             }
           />
           <div className="overflow-x-auto">
-            <table className="w-full border-collapse text-left">
+            {projects.length === 0 ? (
+              <div className="px-4 pb-4">
+                <EmptyState
+                  icon={<Captions size={18} />}
+                  title="还没有项目"
+                  description="导入视频并新建项目后，最近的项目会显示在这里。"
+                />
+              </div>
+            ) : (
+              <table className="w-full border-collapse text-left">
               <thead>
                 <tr className="border-y border-line text-[10px] uppercase tracking-[0.08em] text-ink-3">
                   <th className="px-4 py-2 font-medium">项目</th>
@@ -249,7 +226,8 @@ export function DashboardPage() {
                   </tr>
                 ))}
               </tbody>
-            </table>
+              </table>
+            )}
           </div>
         </Panel>
 
@@ -293,20 +271,13 @@ export function DashboardPage() {
       </div>
 
       <Panel>
-        <PanelHeader icon={<Sparkles size={14} />} title="最近处理记录" description="来自任务调度器的最近事件" />
-        <div className="grid grid-cols-1 gap-px border-t border-line bg-line sm:grid-cols-2 xl:grid-cols-4">
-          {recentActivity.map((activity) => (
-            <div key={activity.title} className="flex items-start gap-2.5 bg-panel px-4 py-3">
-              <div className={`flex size-7 shrink-0 items-center justify-center rounded-[7px] border ${activity.tone}`}>
-                <activity.icon size={13} />
-              </div>
-              <div className="min-w-0">
-                <div className="truncate text-[11.5px] font-medium text-ink">{activity.title}</div>
-                <div className="mt-0.5 line-clamp-2 text-[10px] leading-relaxed text-ink-3">{activity.detail}</div>
-                <div className="mt-1 text-[9.5px] text-ink-3/80">{activity.time}</div>
-              </div>
-            </div>
-          ))}
+        <PanelHeader icon={<Sparkles size={14} />} title="最近处理记录" description="任务调度器尚未实现，没有可显示的事件" />
+        <div className="px-4 pb-4 pt-3">
+          <EmptyState
+            icon={<Sparkles size={18} />}
+            title="暂无处理记录"
+            description="真实任务事件接入后会显示在这里。"
+          />
         </div>
       </Panel>
 

@@ -1,6 +1,10 @@
 # AGENTS.md
 
-本文件面向所有接手 KoeSub Studio 的开发者与 AI Agent。开始任何工作前请按顺序阅读：
+本文件面向所有接手 KoeSub Studio 的开发者与 AI Agent。
+
+**第 0 步：先读 `CLAUDE.md`（编码行为准则）。** 无论使用哪个工具，先按它的四条准则约束自己：先思考再写码、最小实现、外科式改动、目标可验证。
+
+然后按顺序阅读：
 
 1. `AGENTS.md`（本文件）
 2. `docs/PROJECT_SPEC.md`（最高优先级产品与技术规格）
@@ -10,6 +14,7 @@
 6. `DECISIONS.md`
 7. 最近修改的 `docs/development/PHASE_*.md`
 8. `CHANGELOG.md` 与 `TEST_REPORT.md`
+9. `CLAUDE.md`（编码行为准则：先思考、最小改动、可验证目标）
 
 ---
 
@@ -19,18 +24,25 @@ KoeSub Studio 是一个跨平台、本地优先的 AI 日语双语字幕工作�
 
 ## 2. 当前阶段
 
-**Phase 1 — UI Preview：`COMPLETED`，等待人工验收。**
+**Phase 1 — UI Preview：`NEEDS_REVIEW`。**
 
-真实推理尚未实现。任何页面都不能声称已完成真实识别、对齐或翻译。
+UI 骨架、设计系统与交互已完成并通过构建，但应用状态尚未真实化：没有 SQLite 持久化、没有设备检测、没有模型下载器、没有推理引擎。
+
+- 未实现的功能在界面上显示 `NOT_IMPLEMENTED`，并提供真实失败原因。
+- 示例数据只存在于 `src/fixtures/`，默认不加载（需显式 `VITE_DEMO_FIXTURES=true`）。
+- 在 `PROJECT_AUDIT.md` §6 的 P0 项完成并重新验收前，不得把 Phase 1 标记为 `COMPLETED`。
 
 ## 3. 不可违反的规则
 
 ### 3.1 数据诚实
 
-- 所有 Mock 数据必须在界面上显式标注，测试记录必须带 `dataSource: "mock"`。
-- 不得虚构模型兼容性、精度、速度或下载校验结果。
-- 未实现的引擎必须返回真实失败（`coming_soon` → `Missing runtime dependency`），不能返回假成功。
+- 禁止用 Mock 数据、模拟引擎或不产生真实结果的定时器充当业务状态；未实现的功能显示空状态与 `NOT_IMPLEMENTED`。
+- 示例数据只能放在 `src/fixtures/`，默认不加载；`VITE_DEMO_FIXTURES=true` 仅用于界面走查，且必须可见标注。
+- 不得虚构模型兼容性、精度、速度、下载进度或校验结果；兼容性只来自当前设备实测，未验证为 `not_tested`。
+- 未实现的引擎必须返回真实失败（`engineState === "coming_soon"` → `Missing runtime dependency`），且不产出任何指标或测试记录。
 - 未安装模型必须返回 `Missing model file`；运行时与变体不匹配必须返回 `Runtime mismatch`。
+- 文件来源或 SHA-256 未核对的变体，`sha256` 记为 `null`，下载保持禁用。
+- 硬件信息未检测时显示「未检测」，不得填写型号、内存或加速后端。
 - 日志、错误信息不得包含 API Key 等敏感数据。
 
 ### 3.2 架构边界
@@ -79,10 +91,11 @@ npm run tauri:build  # 桌面打包
 - 共享 UI 原子：`src/components/ui/`
 - 领域规则：`src/domain/`
 - 状态：`src/store/`
-- Mock 数据：`src/data/`
+- Mock 数据：`src/fixtures/`（默认不加载）
+- 模型目录：`src/data/`
 - 纯函数工具：`src/lib/`
 - 系统桥接：`src/services/`
 
 ## 6. 下一阶段入口
 
-Phase 2 从 `src-tauri/` 的真实设备检测开始：用 Rust 获取 OS / CPU / 内存 / GPU，替换 `mockHardware`，并保留 `dataSource: "detected"` 与「重新检测」交互。不要先做 ASR 命令行 PoC。
+Phase 2 从 `src-tauri/` 的真实设备检测开始：用 Rust 获取 OS / CPU / 内存 / GPU，填充 `src/services/systemService.ts` 目前为 `null` 的硬件档案，并保留 `dataSource: "detected"` 与「重新检测」交互。不要先做 ASR 命令行 PoC。

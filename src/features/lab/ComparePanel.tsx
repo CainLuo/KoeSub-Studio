@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { GitCompareArrows, ListChecks, Play, Square } from "lucide-react";
 import type { ModelRecord, TestRun } from "@/domain/types";
 import { formatBytes } from "@/lib/format";
-import { runMockLabTest, LabCancelledError } from "@/services/mockLabService";
+import { runLabTest, EngineUnavailableError, LabCancelledError } from "@/services/labService";
 import { useModelStore } from "@/store/modelStore";
 import { useAppStore } from "@/store/appStore";
 import { Panel, PanelHeader } from "@/components/ui/Panel";
@@ -84,13 +84,13 @@ export function ComparePanel({
         );
         setCurrentLog(`序列加载 ${model.name} · 避免同时占用内存`);
         const variant = pickDefaultVariant(model);
-        const run = await runMockLabTest(
+        const run = await runLabTest(
           {
             mode: "inference",
             model,
             variant,
             backend: pickDefaultBackend(variant),
-            deviceLabel: "Apple M2 Pro · 自动选择",
+            deviceLabel: "未检测",
             audioName,
             referenceText,
             language: "日语",
@@ -113,16 +113,32 @@ export function ComparePanel({
           ),
         );
       }
-      setProgress(100);
-      pushToast({ tone: "good", title: "多模型对比完成", description: `${targets.length} 个模型已按串行方式测试（模拟）。` });
+      if (!abortController.signal.aborted) {
+        setProgress(100);
+        pushToast({ tone: "good", title: "多模型对比结束", description: `${targets.length} 个模型已完成串行测试。` });
+      }
     } catch (error) {
+      // Any terminal failure leaves no measurement, so pending rows must stop
+      // showing 「运行中」 and the bar must not read as completed.
+      const failPendingRows = () =>
+        setRows((current) =>
+          current.map((row) =>
+            row.status === "running" || row.status === "queued" ? { ...row, status: "failed" } : row,
+          ),
+        );
       if (error instanceof LabCancelledError) {
         setRows((current) =>
           current.map((row) =>
             row.status === "running" || row.status === "queued" ? { ...row, status: "cancelled" } : row,
           ),
         );
+      } else if (error instanceof EngineUnavailableError) {
+        failPendingRows();
+        setProgress(0);
+        pushToast({ tone: "bad", title: "测试未执行", description: error.message });
       } else {
+        failPendingRows();
+        setProgress(0);
         pushToast({ tone: "bad", title: "对比测试异常", description: String(error) });
       }
     } finally {
@@ -143,7 +159,7 @@ export function ComparePanel({
           icon={<GitCompareArrows size={14} />}
           title="多模型对比"
           description="对同一音频独立识别，按串行方式加载以避免内存不足"
-          actions={<Badge tone="warn">MOCK</Badge>}
+          actions={<Badge tone="neutral">NOT_IMPLEMENTED</Badge>}
         />
         <div className="px-4 pb-4">
           {asrModels.length === 0 ? (
@@ -262,7 +278,7 @@ export function ComparePanel({
 
               {completed.length > 1 && (
                 <p className="mt-2 text-[9.5px] text-ink-3">
-                  结果并排展示便于比较。所有指标均由模拟引擎生成，不能用于判断真实识别准确率。
+                  只有真实引擎返回的实测结果才会写入历史；当前没有任何可用引擎。
                 </p>
               )}
             </>

@@ -5,19 +5,15 @@ import {
   Download,
   ExternalLink,
   FlaskConical,
-  Pause,
-  Play,
   Star,
   Trash2,
-  X,
 } from "lucide-react";
 import type { ModelRecord } from "@/domain/types";
 import { formatBytes } from "@/lib/format";
 import { useModelStore } from "@/store/modelStore";
 import { Modal } from "@/components/ui/Modal";
-import { Button, IconButton } from "@/components/ui/Button";
+import { Button } from "@/components/ui/Button";
 import { Badge } from "@/components/ui/Badge";
-import { Progress } from "@/components/ui/Progress";
 import { CompatibilityBadge } from "@/components/domain/StatusBadges";
 import { runtimeLabels } from "@/domain/labels";
 import { cn } from "@/lib/cn";
@@ -32,10 +28,6 @@ export function ModelDetailModal({
   onClose: () => void;
 }) {
   const navigate = useNavigate();
-  const startDownload = useModelStore((state) => state.startDownload);
-  const pauseDownload = useModelStore((state) => state.pauseDownload);
-  const resumeDownload = useModelStore((state) => state.resumeDownload);
-  const cancelDownload = useModelStore((state) => state.cancelDownload);
   const removeVariant = useModelStore((state) => state.removeVariant);
   const setDefaultVariant = useModelStore((state) => state.setDefaultVariant);
   const [confirmingVariant, setConfirmingVariant] = useState<string | null>(null);
@@ -46,7 +38,7 @@ export function ModelDetailModal({
     ["模型架构", model.architecture],
     ["模型版本", model.version],
     ["模型家族", model.family],
-    ["内存需求", model.memoryRequirementGb > 0 ? `${model.memoryRequirementGb} GB` : "无（远程服务）"],
+    ["内存需求", model.memoryRequirementGb > 0 ? `${model.memoryRequirementGb} GB` : "未知"],
     ["授权协议", model.license],
     ["支持系统", model.operatingSystems.join(" · ")],
     ["CPU 架构", model.cpuArchitectures.join(" · ")],
@@ -125,8 +117,8 @@ export function ModelDetailModal({
           </div>
 
           <div className="rounded-[8px] border border-warn/20 bg-warn/[0.04] px-3 py-2 text-[10px] leading-relaxed text-ink-2">
-            兼容性状态必须在当前设备通过 Model Test Lab 的真实测试后才能标记为 Supported。
-            Phase 1 显示的数值为演示数据。
+            兼容性只有在当前设备通过 Model Test Lab 的真实测试后才会变成 Supported。
+            目前所有条目均为 `not_tested`，没有可用的实测结果。
           </div>
         </div>
 
@@ -140,10 +132,7 @@ export function ModelDetailModal({
           <div className="space-y-2">
             {model.variants.map((variant) => {
               const isDefault = variant.id === model.defaultVariantId;
-              const isDownloading = variant.downloadState === "downloading";
-              const isPaused = variant.downloadState === "paused";
-              const isVerifying = variant.downloadState === "verifying";
-              const showProgress = isDownloading || isPaused || isVerifying;
+              const sourceUnverified = variant.sha256 === null;
               return (
                 <div
                   key={variant.id}
@@ -184,30 +173,10 @@ export function ModelDetailModal({
                     <p className="mt-1.5 text-[9.5px] leading-relaxed text-ink-3">{variant.compatibilityNote}</p>
                   )}
 
-                  {showProgress && (
-                    <div className="mt-2">
-                      <Progress value={variant.downloadProgress ?? 0} animated={isDownloading} className="h-1" />
-                      <div className="mt-1 flex items-center justify-between text-[9px] text-ink-3">
-                        <span>
-                          {isVerifying ? "校验 SHA256…" : `${Math.round(variant.downloadProgress ?? 0)}%`}
-                        </span>
-                        <div className="flex items-center gap-0.5">
-                          {isDownloading && (
-                            <IconButton label="暂停" onClick={() => pauseDownload(model.id, variant.id)}>
-                              <Pause size={10} />
-                            </IconButton>
-                          )}
-                          {isPaused && (
-                            <IconButton label="继续" onClick={() => resumeDownload(model.id, variant.id)}>
-                              <Play size={10} />
-                            </IconButton>
-                          )}
-                          <IconButton label="取消" onClick={() => cancelDownload(model.id, variant.id)}>
-                            <X size={10} />
-                          </IconButton>
-                        </div>
-                      </div>
-                    </div>
+                  {sourceUnverified && (
+                    <p className="mt-1.5 rounded-[6px] border border-warn/20 bg-warn/[0.05] px-2 py-1 text-[9.5px] text-warn">
+                      SHA-256 未核对 · 下载已禁用
+                    </p>
                   )}
 
                   {confirmingVariant === variant.id ? (
@@ -228,19 +197,17 @@ export function ModelDetailModal({
                       </div>
                     </div>
                   ) : (
-                    <div className="mt-2 flex items-center gap-1.5 border-t border-line/60 pt-2">
-                      {!variant.installed && !showProgress && variant.sizeBytes > 0 && (
+                    <div className="mt-2 flex flex-wrap items-center gap-1.5 border-t border-line/60 pt-2">
+                      {!variant.installed && (
                         <Button
                           size="xs"
                           variant="subtle"
                           icon={<Download size={10} />}
-                          onClick={() => startDownload(model.id, variant.id)}
+                          disabled
+                          title="NOT_IMPLEMENTED：download_model 命令将在 Phase 2 接入"
                         >
-                          模拟下载
+                          下载 · NOT_IMPLEMENTED
                         </Button>
-                      )}
-                      {!variant.installed && variant.sizeBytes === 0 && (
-                        <Badge tone="neutral">远程端点</Badge>
                       )}
                       {model.engineState === "coming_soon" && (
                         <Badge tone="neutral">引擎未接入 · 测试会失败</Badge>

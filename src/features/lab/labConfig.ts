@@ -1,5 +1,5 @@
 import type { DeviceKind, ModelRecord, ModelVariant, RuntimeBackend } from "@/domain/types";
-import { mockHardware } from "@/data/mockData";
+import { reportedLogicalCores } from "@/services/systemService";
 
 export type LabMode = "compatibility" | "inference";
 
@@ -17,18 +17,20 @@ export interface LabConfigState {
 }
 
 /**
- * Runtime availability on the current machine. Mirrors the mock hardware
- * profile: macOS Apple Silicon exposes CPU/Metal/MLX/CoreML, Windows-specific
- * backends stay disabled until Phase 2 device detection replaces this table.
+ * Runtime availability on the current machine.
+ *
+ * Only the CPU is assumed present. Every accelerated backend stays unavailable
+ * until `get_hardware_profile` (Phase 2) actually detects it — offering Metal or
+ * MLX before that would be an unmeasured claim.
  */
 export const platformRuntimeAvailability: Record<RuntimeBackend, { available: boolean; note?: string }> = {
   cpu: { available: true },
-  metal: { available: true },
-  mlx: { available: true },
-  coreml: { available: true },
-  onnxruntime: { available: true },
-  vulkan: { available: false, note: "当前为 macOS，Vulkan 仅用于 Windows 验证" },
-  cuda: { available: false, note: "当前设备没有 NVIDIA CUDA" },
+  metal: { available: false, note: "设备检测尚未接入（Phase 2）" },
+  mlx: { available: false, note: "设备检测尚未接入（Phase 2）" },
+  coreml: { available: false, note: "设备检测尚未接入（Phase 2）" },
+  onnxruntime: { available: false, note: "ONNX Runtime 尚未接入（Phase 5）" },
+  vulkan: { available: false, note: "Vulkan 仅用于 Windows，尚未检测" },
+  cuda: { available: false, note: "未检测到 NVIDIA CUDA" },
   directml: { available: false, note: "DirectML 仅适用于 Windows" },
 };
 
@@ -52,6 +54,10 @@ export function pickDefaultBackend(variant: ModelVariant): RuntimeBackend {
   );
 }
 
+export function defaultThreadCount(): number {
+  return Math.max(1, reportedLogicalCores - 2);
+}
+
 export function createDefaultLabConfig(models: ModelRecord[], preferredModelId?: string): LabConfigState {
   const labModels = getLabModels(models);
   const model =
@@ -68,7 +74,7 @@ export function createDefaultLabConfig(models: ModelRecord[], preferredModelId?:
       audioName: "",
       referenceText: "",
       language: "日语",
-      threads: Math.max(1, mockHardware.cpuCores - 4),
+      threads: defaultThreadCount(),
       temperature: 0,
     };
   }
@@ -82,7 +88,7 @@ export function createDefaultLabConfig(models: ModelRecord[], preferredModelId?:
     audioName: "",
     referenceText: "",
     language: "日语",
-    threads: Math.max(1, mockHardware.cpuCores - 4),
+    threads: defaultThreadCount(),
     temperature: 0,
   };
 }
@@ -90,12 +96,12 @@ export function createDefaultLabConfig(models: ModelRecord[], preferredModelId?:
 export function describeDevice(config: LabConfigState): string {
   if (config.device === "auto") {
     if (config.backend === "metal" || config.backend === "mlx") {
-      return `${mockHardware.gpuModel} · ${config.backend === "mlx" ? "MLX" : "Metal"}`;
+      return `${config.backend === "mlx" ? "MLX" : "Metal"} · GPU 未检测`;
     }
     return `CPU · ${config.threads} 线程`;
   }
-  if (config.device === "gpu") return `${mockHardware.gpuModel} · GPU`;
-  if (config.device === "npu") return "NPU · 当前未检测到可用 NPU";
+  if (config.device === "gpu") return "GPU · 未检测";
+  if (config.device === "npu") return "NPU · 未检测";
 
   return `CPU · ${config.threads} 线程`;
 }

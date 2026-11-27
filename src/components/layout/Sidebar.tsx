@@ -12,7 +12,6 @@ import { useModelStore } from "@/store/modelStore";
 import { installedBytes } from "@/data/modelCatalog";
 import { formatBytes } from "@/lib/format";
 import { cn } from "@/lib/cn";
-import { Progress } from "@/components/ui/Progress";
 
 function BrandMark() {
   return (
@@ -35,9 +34,6 @@ export function Sidebar() {
   const toggleSidebar = useAppStore((state) => state.toggleSidebar);
   const models = useModelStore((state) => state.models);
   const usedBytes = installedBytes(models);
-  // Storage headroom is illustrative until the backend reports the real disk quota.
-  const quotaBytes = 32 * 1024 ** 3;
-  const storageRatio = Math.min(100, (usedBytes / quotaBytes) * 100);
 
   return (
     <aside
@@ -135,12 +131,12 @@ export function Sidebar() {
               </span>
               <span className="tabular-nums text-ink-2">{formatBytes(usedBytes)}</span>
             </div>
-            <Progress value={storageRatio} tone="accent" className="h-1" label="模型存储占用" />
+            <div className="text-[9.5px] text-ink-3">磁盘配额尚未检测</div>
           </div>
           <div className="flex items-center justify-between rounded-[7px] border border-warn/20 bg-warn/[0.06] px-2 py-1.5">
             <span className="inline-flex items-center gap-1.5 text-[10px] font-medium text-warn">
               <FlaskConical size={11} />
-              Mock 引擎
+              引擎未接入
             </span>
             <span className="text-[9.5px] text-ink-3">Phase 1</span>
           </div>

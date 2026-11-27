@@ -88,7 +88,7 @@ export function HistoryPanel({ runs }: { runs: TestRun[] }) {
                     <td className="px-3 py-2">
                       <div className="font-medium text-ink">{run.modelName}</div>
                       <div className="text-[9px] text-ink-3">
-                        {run.dataSource === "mock" ? "模拟数据" : "真实推理"} · {run.variantId}
+                        {run.dataSource === "mock" ? "示例数据" : "真实推理"} · {run.variantId}
                       </div>
                     </td>
                     <td className="px-3 py-2 text-ink-2">

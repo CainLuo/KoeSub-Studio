@@ -13,7 +13,7 @@ import {
   ShieldCheck,
   Trash2,
 } from "lucide-react";
-import { mockHardware } from "@/data/mockData";
+import { hardwareProfile, reportedLogicalCores } from "@/services/systemService";
 import { installedBytes } from "@/data/modelCatalog";
 import { formatBytes, formatDateTime } from "@/lib/format";
 import { useAppStore } from "@/store/appStore";
@@ -192,11 +192,11 @@ export function SettingsPage() {
               description="默认不同时加载多个大型模型"
             />
             <div className="grid grid-cols-1 gap-3 px-4 pb-4 sm:grid-cols-2">
-              <Field label={`CPU 线程数 · ${settings.cpuThreads}`} hint={`当前设备 ${mockHardware.cpuCores} 核`}>
+              <Field label={`CPU 线程数 · ${settings.cpuThreads}`} hint={`WebView 报告 ${reportedLogicalCores} 个逻辑核心；Phase 2 改为真实检测`}>
                 <input
                   type="range"
                   min={1}
-                  max={mockHardware.cpuCores}
+                  max={Math.max(reportedLogicalCores, settings.cpuThreads)}
                   value={settings.cpuThreads}
                   onChange={(event) => updateSettings({ cpuThreads: Number(event.target.value) })}
                   className="w-full accent-[var(--accent-color)]"
@@ -234,7 +234,7 @@ export function SettingsPage() {
                 />
               </Field>
               <div className="sm:col-span-2 rounded-[7px] border border-line bg-panel-2/40 px-3 py-2 text-[10px] leading-relaxed text-ink-3">
-                当前内存 {mockHardware.memoryGb} GB · Metal 可用 · 建议识别与 4B 翻译模型分时加载。
+                内存与加速后端尚未检测（Phase 2 接入 get_hardware_profile）。建议识别与 4B 翻译模型分时加载。
               </div>
             </div>
           </Panel>
@@ -353,10 +353,21 @@ export function SettingsPage() {
             <div className="space-y-2 px-4 pb-4">
               <div className="grid grid-cols-2 gap-x-4 gap-y-1.5 text-[10.5px]">
                 <span className="text-ink-3">版本</span><span className="text-right text-ink-2">0.1.0 (Phase 1)</span>
-                <span className="text-ink-3">平台</span><span className="text-right text-ink-2">{mockHardware.osName} {mockHardware.osVersion} · {mockHardware.cpuArchitecture}</span>
-                <span className="text-ink-3">硬件</span><span className="text-right text-ink-2">{mockHardware.cpuModel} · {mockHardware.memoryGb} GB</span>
-                <span className="text-ink-3">检测时间</span><span className="text-right text-ink-2">{formatDateTime(mockHardware.detectedAt)}</span>
-                <span className="text-ink-3">推理状态</span><span className="text-right text-warn">Mock Engine（Phase 1）</span>
+                <span className="text-ink-3">平台</span>
+                <span className="text-right text-ink-2">
+                  {hardwareProfile
+                    ? `${hardwareProfile.osName} ${hardwareProfile.osVersion} · ${hardwareProfile.cpuArchitecture}`
+                    : "未检测"}
+                </span>
+                <span className="text-ink-3">硬件</span>
+                <span className="text-right text-ink-2">
+                  {hardwareProfile ? `${hardwareProfile.cpuModel} · ${hardwareProfile.memoryGb} GB` : "未检测"}
+                </span>
+                <span className="text-ink-3">检测时间</span>
+                <span className="text-right text-ink-2">
+                  {hardwareProfile ? formatDateTime(hardwareProfile.detectedAt) : "—"}
+                </span>
+                <span className="text-ink-3">推理状态</span><span className="text-right text-warn">引擎未接入（NO ENGINE）</span>
               </div>
               <div className="flex items-center justify-between border-t border-line pt-2.5">
                 <span className="text-[10px] text-ink-3">目标：macOS ARM64 · Windows x64 · Windows ARM64</span>

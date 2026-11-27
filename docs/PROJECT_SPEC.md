@@ -1821,7 +1821,7 @@ UI First 的目标是先完成 UI 信息架构、布局、导航和交互，不�
 项目根目录必须维护以下记录文件（若已有文件，更新而非重复创建）：
 
 - `AGENTS.md`：OpenCode 长期强制约束。
-- `PROJECT_SPEC.md`：本项目完整产品规格，保持本文件内容与修订同步。
+- `docs/PROJECT_SPEC.md`：本项目完整产品规格（唯一权威），每次修订必须与本文件同步；根目录 `PROJECT_SPEC.md` 只是指向本文件的索引，不复制正文（ADR-015）。
 - `ARCHITECTURE.md`：架构、模块边界、依赖和数据流。
 - `DEVELOPMENT_PLAN.md`：阶段计划、前置条件和验收标准。
 - `TASKS.md`：当前任务、进度、阻塞项和下一步。

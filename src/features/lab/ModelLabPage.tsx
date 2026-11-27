@@ -74,9 +74,10 @@ export function ModelLabPage() {
       <div className="flex items-center gap-2.5 rounded-[10px] border border-warn/20 bg-warn/[0.045] px-3.5 py-2.5">
         <FlaskConical size={14} className="shrink-0 text-warn" />
         <p className="flex-1 text-[11px] leading-relaxed text-ink-2">
-          <span className="font-medium text-warn">模拟引擎：</span>
-          本页流程、状态与日志均为真实交互，但推理结果由 Mock 引擎生成，不会加载模型权重。每条记录都标记
-          <span className="mx-1 rounded bg-warn/10 px-1 font-mono text-[9.5px] text-warn">dataSource: mock</span>。
+          <span className="font-medium text-warn">引擎未接入：</span>
+          运行测试会立即失败并返回
+          <span className="mx-1 rounded bg-warn/10 px-1 font-mono text-[9.5px] text-warn">Missing runtime dependency</span>
+          ，不会加载模型，也不会生成任何指标或测试记录。真实测试将在 Phase 4 实现。
         </p>
         <Info size={13} className="hidden shrink-0 text-ink-3 sm:block" />
       </div>

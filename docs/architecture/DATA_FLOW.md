@@ -17,19 +17,16 @@
 
 Phase 1 没有数据库，没有文件写入（除浏览器下载），没有网络请求。
 
-## 2. 模型安装
+## 2. 模型安装（未实现）
 
 ```text
 ModelCard / ModelDetailModal
-  → modelStore.startDownload(modelId, variantId)
-      ├─ 标记 downloadState = "downloading", progress = 0
-      ├─ setInterval 每 200ms 增加进度（模拟限速）
-      ├─ 到 100%：downloadState = "verifying" → installed = true
-      └─ error / cancel：清理 interval，恢复 idle 或 failed
-  → Sidebar 存储占用、Dashboard 统计同步更新
+  → 下载按钮 disabled（NOT_IMPLEMENTED）
+  → 没有任何下载 action、定时器或进度写入
+  → modelStore.models 来自静态目录：installed 全部为 false
 ```
 
-暂停保留 `progress`；续传从断点继续；取消保留部分进度但 `installed` 仍为 false。
+Phase 3 接入 `download_model` 后，流程应为：Rust 流式写入 `.part` → Tauri 事件推送进度 → 完成后 SHA-256 校验 → `installed = true`。在校验通过之前，任何进度都不得显示为已完成。
 
 ## 3. 模型测试
 
@@ -38,17 +35,16 @@ ModelLabPage
   → 选择模型/量化/运行时/设备/音频
   → useLabRunner.start(request)
       ├─ 新 AbortController
-      ├─ mockLabService.runMockLabTest
-      │    ├─ 阶段：环境 → 运行时 → 文件 → 引擎 → 加载 → （推理）→ 汇总
-      │    ├─ onProgress → LabResultPanel 进度条
-      │    ├─ onLog → 日志数组 → 自动滚动
-      │    └─ 返回 TestRun（passed / failed / errorSummary）
-      ├─ 成功或失败：modelStore.addTestRun(run)
-      └─ 取消：不保存，状态回到 cancelled
-  → HistoryPanel 展示，支持单条/全部 JSON 导出
+      ├─ labService.runLabTest
+      │    ├─ onProgress(10, "检查运行时") → LabResultPanel 进度条
+      │    ├─ onLog → 日志：目标模型、文件未安装、Missing runtime dependency
+      │    └─ 抛出 EngineUnavailableError（不返回 TestRun）
+      ├─ 捕获后：status = failed，stageLabel = "未实现"，Toast 说明原因
+      └─ 不写历史：没有测量结果就没有记录
+  → HistoryPanel 默认为空
 ```
 
-`TestRun.metrics` 中不可得的指标保持 `null`；UI 显示 `—`。
+`TestRun.metrics` 中不可得的指标保持 `null`；UI 显示 `—`。真实 runner 落地前不会出现任何 `TestRun`。
 
 ## 4. 原文校对
 

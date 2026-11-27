@@ -45,3 +45,15 @@
 ## 5. 冲突处理
 
 若根目录文档、阶段文档与 `docs/PROJECT_SPEC.md` 冲突，以 `docs/PROJECT_SPEC.md` 为准，并在 `DECISIONS.md` 记录实际取舍。
+
+## 6. 与完整规格的关系（ADR-015）
+
+`docs/PROJECT_SPEC.md` 是唯一的完整产品与技术规格；本文件是它的根目录索引，不复制正文，也不单独维护约束条文。
+规格第 24.5 章已同步为「完整规格位于 `docs/PROJECT_SPEC.md`」，因此两份文件之间不存在需要追踪的差异。
+
+## 7. 当前数据诚实状态
+
+- 应用默认从真实空状态启动：没有项目、字幕、任务、测试记录或已安装模型。
+- 示例数据只存在于 `src/fixtures/`，需要 `VITE_DEMO_FIXTURES=true` 才加载。
+- 模型目录全部为 `not_tested`，`installed` 一律为 `false`；来源未核对的变体 `sha256` 为 `null`，下载禁用。
+- 设备检测、模型下载器、FFmpeg/FFprobe、ASR、对齐与本地翻译均未实现，界面显示 `NOT_IMPLEMENTED`。

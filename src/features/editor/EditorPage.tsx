@@ -36,7 +36,6 @@ export function EditorPage() {
   const cues = useProjectStore((state) => state.cues);
   const activeCueId = useProjectStore((state) => state.activeCueId);
   const setActiveCue = useProjectStore((state) => state.setActiveCue);
-  const setActiveProject = useProjectStore((state) => state.setActiveProject);
   const updateCue = useProjectStore((state) => state.updateCue);
   const setCueStatus = useProjectStore((state) => state.setCueStatus);
   const splitCue = useProjectStore((state) => state.splitCue);
@@ -151,18 +150,7 @@ export function EditorPage() {
           <EmptyState
             icon={<Languages size={18} />}
             title="该项目还没有生成字幕"
-            description="Phase 1 的样片字幕仅包含「雨の音 · 第 1 话」。真实项目会在识别与校对完成后出现在这里。"
-            action={
-              <Button
-                variant="primary"
-                onClick={() => {
-                  setActiveProject("p-002");
-                  pushToast({ tone: "info", title: "已切换到样片项目", description: "雨の音 · 第 1 话" });
-                }}
-              >
-                打开样片项目
-              </Button>
-            }
+            description="字幕来自真实识别与校对流水线，尚未实现（Phase 6–8）。这里不会显示示例字幕。"
           />
         </Panel>
       </div>

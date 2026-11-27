@@ -13,12 +13,13 @@
 │  ├─ features/     7 个页面 + 播放器 / 实验室子模块              │
 │  ├─ store/        zustand：app / project / model              │
 │  ├─ domain/       类型、标签、字幕质量、SRT                    │
-│  ├─ services/     mockLabService、desktopBridge               │
-│  └─ data/         Mock 项目、字幕、模型目录、测试记录           │
+│  ├─ services/     labService、systemService、desktopBridge    │
+│  ├─ data/         模型目录（全部未实测）                        │
+│  └─ fixtures/     示例数据，默认不加载                          │
 └──────────────────────────────────────────────────────────────┘
 ```
 
-Phase 1 中，WebView 是完整产品界面；Rust 只提供编译事实与窗口。所有推理与文件处理都是 Mock，UI 必须如实标注。
+Phase 1 中，WebView 是完整产品界面；Rust 只提供编译事实与窗口。没有推理与文件处理能力，UI 必须显示空状态与 `NOT_IMPLEMENTED`，不得用示例数据填充。
 
 ## 2. 分层与依赖方向
 
@@ -45,9 +46,10 @@ features  ──►  store  ──►  domain
 | `src/components/layout/` | AppShell、Sidebar、TopBar、CommandPalette |
 | `src/components/domain/` | `StatusBadges`：兼容性、项目状态、字幕状态的统一呈现 |
 | `src/domain/` | 领域类型、中文标签、字幕 QC、SRT 构建、默认设置 |
-| `src/data/` | 模型目录、硬件画像、项目/字幕/任务/测试历史 Mock |
+| `src/data/` | 模型目录（元数据，全部 `not_tested`） |
+| `src/fixtures/` | 示例项目/字幕/任务/测试历史，默认不加载（`VITE_DEMO_FIXTURES`） |
 | `src/store/` | 三个 zustand store，见下节 |
-| `src/services/` | `mockLabService`（可控的模拟测试引擎）、`desktopBridge`（Tauri 运行时判定） |
+| `src/services/` | `labService`（引擎未实现占位）、`systemService`（硬件未检测占位）、`desktopBridge`（Tauri 运行时判定） |
 | `src/features/` | 页面及其私有子组件 |
 | `src/lib/` | `cn`、时间/字节格式化、JSON/文本下载 |
 | `src-tauri/` | Tauri 配置、Rust 入口、能力声明、图标 |
@@ -64,41 +66,40 @@ features  ──►  store  ──►  domain
 
 ### `projectStore`（内存）
 
-- 5 个 Mock 项目、3 个后台任务、15 条样片字幕
-- `activeProjectId` 固定为样片项目 `p-002`
+- 默认为空数组：没有项目、后台任务与字幕
+- 仅在 `VITE_DEMO_FIXTURES=true` 时加载示例项目/任务/字幕（`activeProjectId` 为 `p-002`）
 - 字幕编辑维护 `past` / `future` 快照（上限 50）与 `cueEditLog`（上限 120）
 - 拆分/合并/插入/删除都会重排 `order`
 - `addProject` 只新增项目，**不会切换 activeProject**，避免新项目误显示样片字幕
 
 ### `modelStore`（内存）
 
-- 模型目录与安装状态
-- 模拟下载：`startDownload` / `pauseDownload` / `resumeDownload` / `cancelDownload` / `removeVariant`
-- 测试记录 `testRuns`，按时间倒序插入
-- 所有下载进度由 `setInterval` 驱动，卸载或取消时清理
+- 模型目录（全部未安装，没有任何下载定时器或假进度）
+- `removeVariant` / `setDefaultVariant` 只修改内存目录
+- 测试记录 `testRuns` 默认为空，按时间倒序插入；只有真实引擎的测量结果才允许写入
 
 ## 5. 数据流：一次模型测试
 
 ```text
 ModelLabPage
   └─ useLabRunner.start(request)
-       └─ mockLabService.runMockLabTest(request, callbacks)
+       └─ labService.runLabTest(request, callbacks)
             ├─ onProgress(stage) ──► 进度条 / 阶段标签
             ├─ onLog(line) ───────► 实时日志（自动滚动）
-            └─ 返回 TestRun ──────► modelStore.addTestRun
-                                      └─ 历史记录 / 导出 JSON
+            └─ 抛出 EngineUnavailableError（引擎尚未实现）
+                  └─ 不写历史：没有测量结果就不产生 TestRun
 ```
 
 失败语义：
 
 | 条件 | errorSummary |
 | --- | --- |
-| 运行时不在变体支持列表 | `Runtime mismatch: …` |
-| 变体未安装 | `Missing model file: …` |
-| `engineState === "coming_soon"` | `Missing runtime dependency: …` |
+| 当前任何请求（引擎未接入） | `Missing runtime dependency: …`，不保存记录 |
+| 变体未安装（日志说明） | 同上，同时提示下载器未实现 |
 | 用户取消 | 抛出 `LabCancelledError`，不保存记录 |
+| Phase 4 起：运行时不在变体支持列表 | `Runtime mismatch: …` |
 
-取消通过 `AbortController` 传递到每个 `wait()`，不会留下僵尸定时器。
+取消通过 `AbortController` 传给 `labService`；当前实现没有定时器，因此不会留下僵尸任务。
 
 ## 6. 数据流：字幕编辑与导出
 

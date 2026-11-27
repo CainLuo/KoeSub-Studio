@@ -106,7 +106,7 @@ export function LabResultPanel({
           description={run ? `${run.modelName} · ${run.variantId}` : "尚未执行测试"}
           actions={
             <div className="flex items-center gap-1.5">
-              <Badge tone="warn">MOCK</Badge>
+              <Badge tone="neutral">NOT_IMPLEMENTED</Badge>
               <Badge tone={meta.tone} dot>{meta.label}</Badge>
             </div>
           }
@@ -188,7 +188,7 @@ export function LabResultPanel({
             <span className="text-ink-3">CER <span className="ml-1 font-semibold tabular-nums text-ink">{(metrics.cer * 100).toFixed(2)}%</span></span>
             <span className="text-ink-3">WER <span className="ml-1 font-semibold tabular-nums text-ink">{((metrics.wer ?? 0) * 100).toFixed(2)}%</span></span>
             <span className="text-ink-3">漏句 <span className="ml-1 font-semibold tabular-nums text-ink">{((metrics.missingLineRate ?? 0) * 100).toFixed(1)}%</span></span>
-            <span className="ml-auto text-[9.5px] text-warn">模拟值</span>
+            <span className="ml-auto text-[9.5px] text-warn">实测值</span>
           </div>
         )}
       </Panel>
@@ -197,7 +197,7 @@ export function LabResultPanel({
         <PanelHeader
           icon={<ScrollText size={14} />}
           title={run?.modelName.includes("VAD") ? "检测结果" : "日语识别结果"}
-          description="模拟引擎输出，仅用于界面预览"
+          description="引擎未接入时不会产生识别文本"
         />
         <div className="px-4 pb-4">
           {run?.errorSummary ? (

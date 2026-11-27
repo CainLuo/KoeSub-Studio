@@ -1,6 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { TestLogLine, TestRun, TestRunStatus } from "@/domain/types";
-import { LabCancelledError, runMockLabTest, type LabRequest } from "@/services/mockLabService";
+import {
+  EngineUnavailableError,
+  LabCancelledError,
+  runLabTest,
+  type LabRequest,
+} from "@/services/labService";
 import { useModelStore } from "@/store/modelStore";
 import { useAppStore } from "@/store/appStore";
 
@@ -45,7 +50,7 @@ export function useLabRunner(): LabRunnerState {
       setRun(null);
 
       try {
-        const result = await runMockLabTest(request, {
+        const result = await runLabTest(request, {
           signal: controller.signal,
           onProgress: (value, label) => {
             setProgress(value);
@@ -58,10 +63,10 @@ export function useLabRunner(): LabRunnerState {
         addTestRun(result);
         pushToast({
           tone: result.status === "passed" ? "good" : "bad",
-          title: result.status === "passed" ? "模拟测试完成" : "模拟测试失败",
+          title: result.status === "passed" ? "测试完成" : "测试失败",
           description:
             result.status === "passed"
-              ? `${result.modelName} · ${result.metrics.loadMs ?? "—"} ms 加载（Mock 数据）`
+              ? `${result.modelName} · ${result.metrics.loadMs ?? "—"} ms 加载`
               : result.errorSummary,
         });
       } catch (error) {
@@ -77,6 +82,13 @@ export function useLabRunner(): LabRunnerState {
               message: "测试由用户取消，未保存测试记录",
             },
           ]);
+        } else if (error instanceof EngineUnavailableError) {
+          // No runtime exists yet: record the failure but never store a run,
+          // because a run without measurements would look like real data.
+          setStatus("failed");
+          setProgress(0);
+          setStageLabel("未实现");
+          pushToast({ tone: "bad", title: "测试未执行", description: error.message });
         } else {
           const message = error instanceof Error ? error.message : String(error);
           setStatus("failed");

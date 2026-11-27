@@ -1,30 +1,17 @@
-import type {
-  BackgroundJob,
-  HardwareProfile,
-  Project,
-  SubtitleCue,
-  TestRun,
-} from "@/domain/types";
+/**
+ * Demo fixtures for design review only.
+ *
+ * Loaded solely when `VITE_DEMO_FIXTURES=true` (see `src/fixtures/index.ts`).
+ * Every value is invented sample content, never a measured result.
+ */
+import type { BackgroundJob, Project, SubtitleCue, TestRun } from "@/domain/types";
 
 const now = Date.now();
 const minutesAgo = (minutes: number) => new Date(now - minutes * 60_000).toISOString();
 const hoursAgo = (hours: number) => new Date(now - hours * 3_600_000).toISOString();
 const daysAgo = (days: number) => new Date(now - days * 86_400_000).toISOString();
 
-export const mockHardware: HardwareProfile = {
-  osName: "macOS",
-  osVersion: "15.4",
-  cpuModel: "Apple M2 Pro",
-  cpuArchitecture: "arm64",
-  cpuCores: 12,
-  memoryGb: 16,
-  gpuModel: "Apple M2 Pro · 19 核 GPU",
-  acceleration: ["Metal 3", "CoreML", "MLX"],
-  detectedAt: minutesAgo(3),
-  dataSource: "mock",
-};
-
-export const mockProjects: Project[] = [
+export const demoProjects: Project[] = [
   {
     id: "p-001",
     title: "夜明けのオフィス · 第 3 话",
@@ -185,7 +172,7 @@ export const mockProjects: Project[] = [
   },
 ];
 
-export const mockJobs: BackgroundJob[] = [
+export const demoJobs: BackgroundJob[] = [
   {
     id: "j-101",
     projectId: "p-001",
@@ -225,7 +212,7 @@ const qwen = "Qwen3-ASR-1.7B";
  * Review-sample cues for project p-002. Text is fictional dialogue written for
  * this prototype; the ASR disagreements are synthetic mock data.
  */
-export const mockCues: SubtitleCue[] = [
+export const demoCues: SubtitleCue[] = [
   {
     id: "c-001",
     order: 1,
@@ -458,7 +445,7 @@ export const mockCues: SubtitleCue[] = [
   },
 ];
 
-export const mockTestRuns: TestRun[] = [
+export const demoTestRuns: TestRun[] = [
   {
     id: "run-001",
     modelId: "kotoba-whisper-v2.2",
