@@ -1,0 +1,149 @@
+# ARCHITECTURE
+
+## 1. 总体形态
+
+```text
+┌──────────────────────────────────────────────────────────────┐
+│ Tauri 2 desktop shell (Rust)                                 │
+│  ├─ get_build_info  ← 唯一已实现的真实命令                     │
+│  └─ 后续：设备检测 / 模型下载 / FFmpeg / ASR sidecar           │
+│                                                              │
+│ WebView (React 19 + TypeScript + Vite)                       │
+│  ├─ components/   设计系统、布局、领域徽章                     │
+│  ├─ features/     7 个页面 + 播放器 / 实验室子模块              │
+│  ├─ store/        zustand：app / project / model              │
+│  ├─ domain/       类型、标签、字幕质量、SRT                    │
+│  ├─ services/     mockLabService、desktopBridge               │
+│  └─ data/         Mock 项目、字幕、模型目录、测试记录           │
+└──────────────────────────────────────────────────────────────┘
+```
+
+Phase 1 中，WebView 是完整产品界面；Rust 只提供编译事实与窗口。所有推理与文件处理都是 Mock，UI 必须如实标注。
+
+## 2. 分层与依赖方向
+
+```text
+features  ──►  store  ──►  domain
+    │            │           ▲
+    ├────────►  services ────┘
+    ├────────►  components/ui
+    └────────►  lib
+```
+
+- **features 不得被其他 feature 反向依赖。** 跨页面共享的内容下沉到 `components`、`domain` 或 `lib`。
+- `store` 只依赖 `domain` 与 `data`；不依赖 React 组件。
+- `services` 不依赖 store，接收显式参数并返回领域对象，便于将来替换为 Tauri command。
+- `domain` 是纯 TypeScript，无 React、无浏览器 API（`srt.ts` 的下载函数除外，见下）。
+- `components/ui` 不感知业务状态，只接收 props。
+
+## 3. 目录职责
+
+| 路径 | 职责 |
+| --- | --- |
+| `src/app/navigation.ts` | 侧边栏导航的唯一配置源 |
+| `src/components/ui/` | Button、Badge、Panel、Modal、Field、Progress、Tabs、EmptyState、Toaster 等原子组件 |
+| `src/components/layout/` | AppShell、Sidebar、TopBar、CommandPalette |
+| `src/components/domain/` | `StatusBadges`：兼容性、项目状态、字幕状态的统一呈现 |
+| `src/domain/` | 领域类型、中文标签、字幕 QC、SRT 构建、默认设置 |
+| `src/data/` | 模型目录、硬件画像、项目/字幕/任务/测试历史 Mock |
+| `src/store/` | 三个 zustand store，见下节 |
+| `src/services/` | `mockLabService`（可控的模拟测试引擎）、`desktopBridge`（Tauri 运行时判定） |
+| `src/features/` | 页面及其私有子组件 |
+| `src/lib/` | `cn`、时间/字节格式化、JSON/文本下载 |
+| `src-tauri/` | Tauri 配置、Rust 入口、能力声明、图标 |
+
+## 4. 状态管理
+
+### `appStore`（持久化）
+
+- `settings: AppSettings`、`sidebarCollapsed`
+- 通过 zustand `persist` 写入 `localStorage["koesub.app"]`
+- `toasts`、`commandPaletteOpen` 不持久化
+- 已删除 API Key / Base URL；旧快照中的 `llmApiKey` 在合并与 rehydrate 时清除（ADR-014）
+- `updateSettings` 合并补丁；`resetSettings` 恢复 `defaultSettings`
+
+### `projectStore`（内存）
+
+- 5 个 Mock 项目、3 个后台任务、15 条样片字幕
+- `activeProjectId` 固定为样片项目 `p-002`
+- 字幕编辑维护 `past` / `future` 快照（上限 50）与 `cueEditLog`（上限 120）
+- 拆分/合并/插入/删除都会重排 `order`
+- `addProject` 只新增项目，**不会切换 activeProject**，避免新项目误显示样片字幕
+
+### `modelStore`（内存）
+
+- 模型目录与安装状态
+- 模拟下载：`startDownload` / `pauseDownload` / `resumeDownload` / `cancelDownload` / `removeVariant`
+- 测试记录 `testRuns`，按时间倒序插入
+- 所有下载进度由 `setInterval` 驱动，卸载或取消时清理
+
+## 5. 数据流：一次模型测试
+
+```text
+ModelLabPage
+  └─ useLabRunner.start(request)
+       └─ mockLabService.runMockLabTest(request, callbacks)
+            ├─ onProgress(stage) ──► 进度条 / 阶段标签
+            ├─ onLog(line) ───────► 实时日志（自动滚动）
+            └─ 返回 TestRun ──────► modelStore.addTestRun
+                                      └─ 历史记录 / 导出 JSON
+```
+
+失败语义：
+
+| 条件 | errorSummary |
+| --- | --- |
+| 运行时不在变体支持列表 | `Runtime mismatch: …` |
+| 变体未安装 | `Missing model file: …` |
+| `engineState === "coming_soon"` | `Missing runtime dependency: …` |
+| 用户取消 | 抛出 `LabCancelledError`，不保存记录 |
+
+取消通过 `AbortController` 传递到每个 `wait()`，不会留下僵尸定时器。
+
+## 6. 数据流：字幕编辑与导出
+
+```text
+EditorPage
+  ├─ CueRow（本地草稿，失焦提交）
+  │    └─ projectStore.updateCue → past/future 快照 + cueEditLog
+  ├─ QualityPanel → analyzeSubtitleQuality(cues)
+  └─ ExportModal
+       ├─ buildSrt(cues, variant, withBom)
+       └─ downloadTextFile → Blob + <a download>
+```
+
+时间码解析 `parseTimecode` 支持 `HH:MM:SS,mmm` 与 `MM:SS.mmm`；非法输入回退到 store 原值，不写入坏数据。
+
+## 7. 设计系统
+
+- CSS 变量定义在 `src/index.css`，通过 `@theme` 暴露给 Tailwind v4。
+- 暗色为默认主题，`document.documentElement.dataset.theme` 切换 `light`/`dark`。
+- `--accent-color: #7c6df2`；语义色 good / warn / bad / info。
+- 密度通过 `data-density` 调整表格与列表行高。
+- `--motion-scale` 在「减少动画」开启时设为 0。
+- 字体：系统 UI 字体 + `ui-monospace` 时间码；不使用外部字体请求。
+
+## 8. Tauri 边界
+
+- `src-tauri/src/lib.rs` 目前只有 `get_build_info`，返回版本、OS、架构、逻辑核数。
+- `src/services/desktopBridge.ts` 用 `isTauri()` 判定运行环境；浏览器预览返回 `null`，**不会伪造桌面能力**。
+- 能力声明 `src-tauri/capabilities/default.json` 仅授予 `core:default`，未开放文件系统或 shell 权限。
+- CSP 暂为 `null`（Phase 1 本地资源）。接入模型下载器前需评估网络权限与 CSP。
+
+## 9. 性能与可维护性约束
+
+- 页面级代码分割尚未启用；当前单个 bundle ≈ 486 KB（gzip 146 KB），Phase 2 接入重型依赖后再按路由懒加载。
+- 长列表使用轻量渲染；Phase 2 项目超过千条字幕时引入虚拟滚动。
+- 所有动画尊重 `prefers-reduced-motion` 与应用内「减少动画」。
+- 新增模型不得硬编码在 UI 中，必须进入 `modelCatalog` 并通过统一 `ModelRecord` 消费。
+
+## 10. 测试策略
+
+| 层级 | Phase 1 手段 | 后续 |
+| --- | --- | --- |
+| 类型 | `tsc -b` strict | 保持 |
+| 构建 | `vite build` | CI |
+| 单元 | 尚未引入 | Vitest：SRT、QC、时间码、store reducer |
+| 交互 | 浏览器实际点击走查 | Playwright（WebView / 浏览器） |
+| 桌面 | `tauri build` 冒烟 | 三平台安装包冒烟 |
+| 真实引擎 | 尚未开始 | 固定音频 + 参考文本回归集 |

@@ -1,0 +1,96 @@
+# DECISIONS
+
+记录影响架构、数据诚实与跨平台行为的决策。格式：背景 → 决策 → 影响。
+
+---
+
+## ADR-001：Phase 1 只做 UI，不做 ASR 命令行 PoC
+
+- **背景**：规格明确要求「先把 UI 做完整，尤其是 Model Manager 与 Model Test Center」，完成后由用户实际查看再进入下一阶段。
+- **决策**：Phase 1 不接入任何真实推理，不写独立 CLI。Rust 只提供 `get_build_info`。
+- **影响**：UI 与数据契约先稳定；后续替换 Mock 引擎时不需要重写页面。代价是当前无法评估真实识别质量。
+
+## ADR-002：Mock 结果必须可视标注，失败必须真实
+
+- **背景**：模型测试最容易出现「假成功」——随机数伪装成精度指标。
+- **决策**：
+  - 每个 `TestRun` 带 `dataSource: "mock"`，界面显示 `MOCK` 徽章与说明。
+  - 未安装 → `Missing model file`；运行时与变体不匹配 → `Runtime mismatch`；引擎未接入 → `Missing runtime dependency`。
+  - 缺失指标保持 `null`，不补零、不伪造置信度。
+- **影响**：用户能明确区分演示与真实能力；后续真实引擎只需返回同样结构并将 `dataSource` 改为 `"engine"`。
+
+## ADR-003：兼容性只来自实测
+
+- **背景**：产品规格禁止宣传式兼容性。
+- **决策**：兼容性使用 `supported | supported_cpu | supported_accelerated | experimental | unsupported | not_tested | missing_dependency | insufficient_memory | coming_soon`；默认未验证为 `not_tested`。
+- **影响**：模型中心与实验室的徽章语义一致；新增模型必须显式填写状态与备注。
+
+## ADR-004：使用 HashRouter
+
+- **背景**：Tauri 打包后加载 `file://` 或内置协议，BrowerRouter 需要服务器回退规则。
+- **决策**：使用 `HashRouter`。
+- **影响**：路由在桌面壳与浏览器预览中行为一致；URL 带 `#` 是可接受代价。
+
+## ADR-005：zustand 而非 Redux / Context 树
+
+- **背景**：状态分为设置、项目/字幕、模型三域，规模中等。
+- **决策**：使用 zustand。`appStore` 使用 `persist`，仅持久化设置与侧边栏；`projectStore` / `modelStore` 保持内存态。
+- **影响**：无 Provider 嵌套，页面按字段订阅；Phase 2 接入 SQLite 时替换 store 的持久化实现，不改 UI。
+
+## ADR-006：样片字幕只属于 `p-002`
+
+- **背景**：Mock 项目列表有 5 个项目，但只准备了一套 15 条字幕。
+- **决策**：`activeProjectId` 默认为 `p-002`，只有该项目显示字幕；Review / Editor 对其他项目显示明确的空状态，并提供「打开样片项目」。`addProject` 不切换 activeProject。
+- **影响**：避免新项目显示不属于它的字幕，保持数据语义诚实。Phase 2 每个项目将拥有独立字幕集。
+
+## ADR-007：字幕编辑以「快照历史」实现撤销
+
+- **背景**：需要支持拆分、合并、插入、删除后的整体回退，逐字段 diff 难以覆盖结构变更。
+- **决策**：每次变更前把整个 `cues` 数组压入 `past`（上限 50），`future` 保存重做；另用 `cueEditLog` 记录字段级修改用于「修改历史」展示。
+- **影响**：实现简单、行为可靠；15–500 条字幕规模下内存可接受。超过千条后改为命令日志或结构共享。
+
+## ADR-008：播放器与波形使用确定性 Mock
+
+- **背景**：Phase 1 没有 FFmpeg，也没有真实媒体文件。
+- **决策**：`useMockPlayer` 以 100 ms 步进推进虚拟播放头；`WaveformStrip` 使用固定几何生成波形。UI 明确标注「占位画面 / Phase 5 接入」。
+- **影响**：播放、定位、字幕高亮、拆分定位等交互可以完整开发与验收；Phase 5 替换为真实 `HTMLVideoElement` + 峰值数据。
+
+## ADR-009：SRT 导出使用浏览器下载
+
+- **背景**：Tauri 原生「另存为」需要额外插件与权限。
+- **决策**：Phase 1 用 `Blob` + `<a download>` 导出，UI 说明「文件直接写入下载目录」。编码固定 UTF-8，可选 BOM。
+- **影响**：浏览器与桌面均可验证；Phase 11 改为 Tauri dialog + 文件系统写入，并支持批量目录导出。
+
+## ADR-010：根目录 `PROJECT_SPEC.md` 作为索引而非副本
+
+- **背景**：WORK_SPEC 14.1 要求根目录维护 `PROJECT_SPEC.md`，但已有权威长文 `docs/PROJECT_SPEC.md`。
+- **决策**：根目录文件只放定位、阶段、不可变约束与权威链接，不复制 1766 行正文。
+- **影响**：避免两份规格漂移；冲突时明确以 `docs/PROJECT_SPEC.md` 为准。
+
+## ADR-011：模型实验室默认串行对比
+
+- **背景**：目标设备 16 GB 内存，同时加载多个 ASR 模型可能 OOM。
+- **决策**：多模型对比按顺序逐个 `runMockLabTest`，每次完成后写入历史。
+- **影响**：总耗时更长，但结果稳定且与即将实现的真实内存策略一致。
+
+## ADR-012：Tauri 权限最小化
+
+- **背景**：Phase 1 不需要读写任意文件。
+- **决策**：`capabilities/default.json` 仅授予 `core:default`；CSP 暂为 `null`，仅因本地资源与 Vite HMR。
+- **影响**：接入模型下载器或文件系统前，必须显式增加权限并配置 CSP 白名单，记录到本文件。
+
+## ADR-013：Phase 1 的 API Key 只存内存（已被 ADR-014 取代）
+
+- **背景**：设置页与 `docs/PROJECT_SPEC.md` 最终要求 API Key 写入系统安全存储，但 Phase 1 没有 Tauri 密钥链命令。
+- **决策**：`appStore` 的 `persist.partialize` 在写入 `localStorage` 前把 `llmApiKey` 置空；界面上明确写「仅保留在本次会话内存中」。`resetSettings` 同时清空该字段。
+- **影响**：刷新或重启后需要重新输入 Key，但绝不会把明文密钥落到 `localStorage`；另行记录：Phase 9 接入桌面端 Keychain / Credential Manager 后再恢复持久化，并保留本次迁移时的清理逻辑。
+- **后续**：产品方向改为全本地推理后，设置项与 API Key 一并删除（ADR-014）；旧快照中的明文 Key 仍会在加载时清除。
+
+## ADR-014：只做本地模型，不接外部 LLM API
+
+- **背景**：原规格为「第一版优先支持外部 OpenAI-compatible API」，因此设置页出现过 Base URL / API Key / 远程端点模型。产品负责人明确要求应用自己下载模型、自己调用模型，不做需要外部 LLM 的中间层。
+- **决策**：
+  1. 删除远程端点模型、API Base URL、API Key 与上传授权开关；类型、默认设置、持久化迁移同步清理。
+  2. 翻译模型默认使用官方 Qwen3-4B GGUF Q4_K_M（2,497,280,256 字节，SHA-256 来自 Hugging Face LFS 元数据），适配 16 GB 统一内存。
+  3. 后续所有模型必须由应用下载、校验并本地加载；运行时不可用要如实失败，禁止回退到远程服务。
+- **影响**：需要新增真实下载器（断点、SHA-256 校验）与 llama.cpp 运行时；在它们完成前，设置页明确标注「引擎未接入」，不会假装能翻译。`PROJECT_SPEC`、Phase 9 文档与模型兼容性表已同步。

@@ -1,0 +1,261 @@
+/**
+ * Domain types shared by the UI layer and (future) Tauri command bridge.
+ *
+ * These mirror the intended Rust contracts. Phase 1 feeds them with mock
+ * adapters, but the shapes are already the ones the backend will return, so no
+ * page needs to be rewritten when real engines arrive.
+ */
+
+export type ModelCategory = "asr" | "aligner" | "vad" | "llm" | "translation";
+
+export type Quantization =
+  | "fp32"
+  | "fp16"
+  | "bf16"
+  | "int8"
+  | "int4"
+  | "q8_0"
+  | "q5_1"
+  | "q5_0"
+  | "q4_k_m"
+  | "onnx"
+  | "none";
+
+export type RuntimeBackend =
+  | "cpu"
+  | "metal"
+  | "mlx"
+  | "vulkan"
+  | "cuda"
+  | "directml"
+  | "coreml"
+  | "onnxruntime";
+
+export type DeviceKind = "cpu" | "gpu" | "npu";
+
+/**
+ * Compatibility is a measured result, never a marketing claim. `not_tested` is
+ * the default state for anything we have not actually exercised on the current
+ * device.
+ */
+export type CompatibilityStatus =
+  | "supported"
+  | "supported_cpu"
+  | "supported_accelerated"
+  | "experimental"
+  | "unsupported"
+  | "not_tested"
+  | "missing_dependency"
+  | "insufficient_memory"
+  | "coming_soon";
+
+export interface ModelVariant {
+  id: string;
+  quantization: Quantization;
+  sizeBytes: number;
+  /** Files that make up the variant, for download + integrity display. */
+  files: string[];
+  sha256: string;
+  downloadUrl: string;
+  runtimes: RuntimeBackend[];
+  /** Measured compatibility on the current device; mock data marks provenance. */
+  compatibility: CompatibilityStatus;
+  compatibilityNote?: string;
+  installed: boolean;
+  downloadProgress?: number;
+  downloadState?: "idle" | "downloading" | "paused" | "verifying" | "failed";
+}
+
+export interface ModelRecord {
+  id: string;
+  name: string;
+  family: string;
+  category: ModelCategory;
+  architecture: string;
+  version: string;
+  description: string;
+  languages: string[];
+  operatingSystems: string[];
+  cpuArchitectures: string[];
+  runtimes: RuntimeBackend[];
+  devices: DeviceKind[];
+  memoryRequirementGb: number;
+  license: string;
+  sourceUrl: string;
+  defaultVariantId: string;
+  variants: ModelVariant[];
+  /** Whether this entry is wired to a real engine, a mock, or not yet built. */
+  engineState: "mock" | "available" | "coming_soon";
+}
+
+export type ProjectStatus =
+  | "in_progress"
+  | "needs_review"
+  | "completed"
+  | "paused"
+  | "failed";
+
+export type PipelineStage =
+  | "import"
+  | "audio_extract"
+  | "vad"
+  | "asr"
+  | "compare"
+  | "review"
+  | "alignment"
+  | "translation"
+  | "export";
+
+export interface AudioTrackInfo {
+  index: number;
+  language: string;
+  codec: string;
+  channels: string;
+  sampleRate: number;
+  offsetMs: number;
+  durationMs: number;
+  selected?: boolean;
+}
+
+export interface Project {
+  id: string;
+  title: string;
+  originalTitle: string;
+  videoPath: string;
+  durationMs: number;
+  status: ProjectStatus;
+  stage: PipelineStage;
+  progress: number;
+  cueCount: number;
+  reviewCount: number;
+  updatedAt: string;
+  createdAt: string;
+  audioTracks: AudioTrackInfo[];
+  thumbnailHue: number;
+  asrModels: string[];
+}
+
+export type JobStatus = "running" | "paused" | "queued" | "completed" | "failed";
+
+export interface BackgroundJob {
+  id: string;
+  projectId: string;
+  projectTitle: string;
+  stage: PipelineStage;
+  detail: string;
+  progress: number;
+  status: JobStatus;
+  etaLabel: string;
+}
+
+export type CueStatus =
+  | "confirmed"
+  | "needs_review"
+  | "unintelligible"
+  | "rejected";
+
+export type CueIssue = "text_diff" | "missing_line" | "duplicate" | "timing" | "long_line" | "empty_asr";
+
+export interface AsrCandidate {
+  modelId: string;
+  modelName: string;
+  text: string;
+  confidence: number | null;
+}
+
+export interface SubtitleCue {
+  id: string;
+  order: number;
+  startMs: number;
+  endMs: number;
+  japanese: string;
+  chinese: string;
+  status: CueStatus;
+  issues: CueIssue[];
+  asrCandidates: AsrCandidate[];
+  speaker?: string;
+  note?: string;
+}
+
+export interface CueEditEntry {
+  id: string;
+  cueId: string;
+  at: string;
+  field: "japanese" | "chinese" | "status";
+  previous: string;
+  next: string;
+}
+
+export type TestRunStatus = "idle" | "running" | "passed" | "failed" | "cancelled";
+
+export interface TestLogLine {
+  id: string;
+  at: string;
+  level: "debug" | "info" | "warn" | "error";
+  message: string;
+}
+
+export interface TestMetrics {
+  loadMs: number | null;
+  firstTokenMs: number | null;
+  totalMs: number | null;
+  audioDurationMs: number | null;
+  realTimeFactor: number | null;
+  peakMemoryMb: number | null;
+  deviceLabel: string | null;
+  cer: number | null;
+  wer: number | null;
+  missingLineRate: number | null;
+  duplicateRate: number | null;
+}
+
+export interface TestRun {
+  id: string;
+  modelId: string;
+  modelName: string;
+  variantId: string;
+  quantization: Quantization;
+  backend: RuntimeBackend;
+  deviceLabel: string;
+  audioName: string;
+  referenceText?: string;
+  startedAt: string;
+  status: TestRunStatus;
+  metrics: TestMetrics;
+  transcript: string;
+  logs: TestLogLine[];
+  errorSummary?: string;
+  /** Mock runs are labelled everywhere so they can never be mistaken for real inference. */
+  dataSource: "mock" | "engine";
+}
+
+export interface HardwareProfile {
+  osName: string;
+  osVersion: string;
+  cpuModel: string;
+  cpuArchitecture: string;
+  cpuCores: number;
+  memoryGb: number;
+  gpuModel: string;
+  acceleration: string[];
+  detectedAt: string;
+  dataSource: "mock" | "detected";
+}
+
+export interface AppSettings {
+  theme: "dark" | "light";
+  density: "comfortable" | "compact";
+  modelDirectory: string;
+  cacheDirectory: string;
+  cpuThreads: number;
+  memoryPolicy: "balanced" | "low" | "aggressive";
+  concurrentJobs: number;
+  maxLoadedModels: number;
+  /** Local GGUF model used for translation; empty means "not chosen yet". */
+  translationModelId: string;
+  llmContextLength: number;
+  llmTemperature: number;
+  llmTimeoutSeconds: number;
+  srtBom: boolean;
+  reduceMotion: boolean;
+}

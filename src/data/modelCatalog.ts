@@ -1,0 +1,295 @@
+import type { ModelRecord, ModelVariant } from "@/domain/types";
+
+const GB = 1024 ** 3;
+const MB = 1024 ** 2;
+
+function variant(input: Omit<ModelVariant, "installed" | "downloadState"> & {
+  installed?: boolean;
+  downloadState?: ModelVariant["downloadState"];
+}): ModelVariant {
+  return {
+    installed: input.installed ?? false,
+    downloadState: input.downloadState ?? "idle",
+    downloadProgress: input.downloadProgress ?? 0,
+    ...input,
+  };
+}
+
+/**
+ * Phase 1 catalogue.
+ *
+ * Every compatibility value below is a placeholder from the product plan, not a
+ * measured result. `engineState: "mock"` and the UI banner make that explicit;
+ * Phase 2 will replace these rows with device-detection output.
+ */
+export const modelCatalog: ModelRecord[] = [
+  {
+    id: "kotoba-whisper-v2.2",
+    name: "Kotoba Whisper v2.2",
+    family: "Whisper",
+    category: "asr",
+    architecture: "Whisper large-v3 日语微调",
+    version: "2.2",
+    description:
+      "面向日语对白优化的 Whisper 微调模型，作为日语识别基线与交叉识别模型。通过 ggml 格式在 whisper.cpp 中运行。",
+    languages: ["日语", "英语"],
+    operatingSystems: ["macOS 15+", "Windows 10+"],
+    cpuArchitectures: ["arm64", "x86_64"],
+    runtimes: ["cpu", "metal", "vulkan"],
+    devices: ["cpu", "gpu"],
+    memoryRequirementGb: 2.6,
+    license: "Apache-2.0",
+    sourceUrl: "https://huggingface.co/kotoba-tech/kotoba-whisper-v2.2",
+    defaultVariantId: "kotoba-q5_1",
+    engineState: "mock",
+    variants: [
+      variant({
+        id: "kotoba-fp16",
+        quantization: "fp16",
+        sizeBytes: 1.55 * GB,
+        files: ["ggml-model-fp16.bin"],
+        sha256: "9f2c…a71d",
+        downloadUrl: "https://huggingface.co/kotoba-tech/kotoba-whisper-v2.2/resolve/main/ggml-model-fp16.bin",
+        runtimes: ["cpu", "metal", "vulkan"],
+        compatibility: "supported_accelerated",
+        compatibilityNote: "macOS Metal 推理验证通过；Windows Vulkan 待验证。",
+        installed: true,
+      }),
+      variant({
+        id: "kotoba-q8_0",
+        quantization: "q8_0",
+        sizeBytes: 830 * MB,
+        files: ["ggml-model-q8_0.bin"],
+        sha256: "4b18…c02e",
+        downloadUrl: "https://huggingface.co/kotoba-tech/kotoba-whisper-v2.2/resolve/main/ggml-model-q8_0.bin",
+        runtimes: ["cpu", "metal"],
+        compatibility: "supported",
+        installed: true,
+      }),
+      variant({
+        id: "kotoba-q5_1",
+        quantization: "q5_1",
+        sizeBytes: 592 * MB,
+        files: ["ggml-model-q5_1.bin"],
+        sha256: "e3d7…88b1",
+        downloadUrl: "https://huggingface.co/kotoba-tech/kotoba-whisper-v2.2/resolve/main/ggml-model-q5_1.bin",
+        runtimes: ["cpu", "metal"],
+        compatibility: "supported",
+        installed: true,
+      }),
+    ],
+  },
+  {
+    id: "qwen3-asr-1.7b",
+    name: "Qwen3-ASR-1.7B",
+    family: "Qwen3-ASR",
+    category: "asr",
+    architecture: "Qwen3 音频编码器 + 文本解码器",
+    version: "1.7B",
+    description:
+      "通义千问官方日语 ASR 模型，长音频识别能力较强，适合与 Kotoba Whisper 交叉比对。需要通过 Transformers / qwen-asr 运行时加载，不能直接用于 whisper.cpp。",
+    languages: ["日语", "中文", "英语", "多语言"],
+    operatingSystems: ["macOS 15+", "Windows 10+"],
+    cpuArchitectures: ["arm64", "x86_64"],
+    runtimes: ["cpu", "metal", "vulkan", "directml"],
+    devices: ["cpu", "gpu"],
+    memoryRequirementGb: 5.2,
+    license: "Apache-2.0",
+    sourceUrl: "https://huggingface.co/Qwen/Qwen3-ASR-1.7B",
+    defaultVariantId: "qwen1.7b-fp16",
+    engineState: "coming_soon",
+    variants: [
+      variant({
+        id: "qwen1.7b-fp16",
+        quantization: "fp16",
+        sizeBytes: 3.4 * GB,
+        files: ["model.safetensors", "config.json", "tokenizer.json"],
+        sha256: "6a41…f903",
+        downloadUrl: "https://huggingface.co/Qwen/Qwen3-ASR-1.7B",
+        runtimes: ["cpu", "metal", "vulkan"],
+        compatibility: "experimental",
+        compatibilityNote: "PyTorch MPS 路线可加载，长音频稳定性待测。",
+        installed: true,
+      }),
+      variant({
+        id: "qwen1.7b-int8",
+        quantization: "int8",
+        sizeBytes: 1.9 * GB,
+        files: ["model-int8.safetensors"],
+        sha256: "c07b…21a4",
+        downloadUrl: "https://huggingface.co/Qwen/Qwen3-ASR-1.7B",
+        runtimes: ["cpu", "metal"],
+        compatibility: "not_tested",
+      }),
+      variant({
+        id: "qwen1.7b-int4",
+        quantization: "int4",
+        sizeBytes: 982 * MB,
+        files: ["model-int4.safetensors"],
+        sha256: "12fe…a5c8",
+        downloadUrl: "https://huggingface.co/Qwen/Qwen3-ASR-1.7B",
+        runtimes: ["mlx", "cpu"],
+        compatibility: "not_tested",
+      }),
+    ],
+  },
+  {
+    id: "qwen3-asr-0.6b",
+    name: "Qwen3-ASR-0.6B",
+    family: "Qwen3-ASR",
+    category: "asr",
+    architecture: "Qwen3 音频编码器 + 文本解码器（小参数量）",
+    version: "0.6B",
+    description:
+      "低资源占用的日语 ASR 备选模型，适合作为第三个交叉识别模型或在内存受限设备上使用。",
+    languages: ["日语", "中文", "英语"],
+    operatingSystems: ["macOS 15+", "Windows 10+"],
+    cpuArchitectures: ["arm64", "x86_64"],
+    runtimes: ["cpu", "metal", "vulkan"],
+    devices: ["cpu", "gpu"],
+    memoryRequirementGb: 2.4,
+    license: "Apache-2.0",
+    sourceUrl: "https://huggingface.co/Qwen/Qwen3-ASR-0.6B",
+    defaultVariantId: "qwen0.6b-fp16",
+    engineState: "coming_soon",
+    variants: [
+      variant({
+        id: "qwen0.6b-fp16",
+        quantization: "fp16",
+        sizeBytes: 1.28 * GB,
+        files: ["model.safetensors", "config.json"],
+        sha256: "77c9…d310",
+        downloadUrl: "https://huggingface.co/Qwen/Qwen3-ASR-0.6B",
+        runtimes: ["cpu", "metal", "vulkan"],
+        compatibility: "not_tested",
+        installed: false,
+        // Demo state: paused mid-download so "resume" can be exercised without
+        // pretending a download is actively running on page load.
+        downloadState: "paused",
+        downloadProgress: 38,
+      }),
+    ],
+  },
+  {
+    id: "qwen3-forced-aligner-0.6b",
+    name: "Qwen3-ForcedAligner-0.6B",
+    family: "Qwen3",
+    category: "aligner",
+    architecture: "Qwen3 Forced Alignment",
+    version: "0.6B",
+    description:
+      "基于最终确认的日语文本重新生成字符级 / 词级时间戳。必须在人工校对完成之后运行，不能沿用未经检查的 ASR 时间轴。",
+    languages: ["日语", "中文", "英语"],
+    operatingSystems: ["macOS 15+", "Windows 10+"],
+    cpuArchitectures: ["arm64", "x86_64"],
+    runtimes: ["cpu", "metal"],
+    devices: ["cpu", "gpu"],
+    memoryRequirementGb: 2.8,
+    license: "Apache-2.0",
+    sourceUrl: "https://huggingface.co/Qwen/Qwen3-ForcedAligner-0.6B",
+    defaultVariantId: "aligner-fp16",
+    engineState: "coming_soon",
+    variants: [
+      variant({
+        id: "aligner-fp16",
+        quantization: "fp16",
+        sizeBytes: 1.3 * GB,
+        files: ["model.safetensors", "config.json"],
+        sha256: "a19e…7b42",
+        downloadUrl: "https://huggingface.co/Qwen/Qwen3-ForcedAligner-0.6B",
+        runtimes: ["cpu", "metal"],
+        compatibility: "experimental",
+        compatibilityNote: "日语对齐可用性尚未完成正式测试。",
+        installed: true,
+      }),
+    ],
+  },
+  {
+    id: "silero-vad",
+    name: "Silero VAD",
+    family: "Silero",
+    category: "vad",
+    architecture: "轻量级语音活动检测网络",
+    version: "5.1",
+    description:
+      "检测语音与静音区间，为智能切片提供边界。使用 ONNX Runtime 版本以避免 Python 依赖。",
+    languages: ["语言无关"],
+    operatingSystems: ["macOS 15+", "Windows 10+"],
+    cpuArchitectures: ["arm64", "x86_64"],
+    runtimes: ["onnxruntime", "cpu", "coreml"],
+    devices: ["cpu"],
+    memoryRequirementGb: 0.1,
+    license: "MIT",
+    sourceUrl: "https://github.com/snakers4/silero-vad",
+    defaultVariantId: "silero-onnx",
+    engineState: "mock",
+    variants: [
+      variant({
+        id: "silero-onnx",
+        quantization: "onnx",
+        sizeBytes: 2.2 * MB,
+        files: ["silero_vad.onnx"],
+        sha256: "d1f2…90ac",
+        downloadUrl: "https://github.com/snakers4/silero-vad/raw/master/src/silero_vad/data/silero_vad.onnx",
+        runtimes: ["onnxruntime", "cpu"],
+        compatibility: "supported_cpu",
+        installed: true,
+      }),
+    ],
+  },
+  {
+    id: "qwen3-4b-gguf",
+    name: "Qwen3-4B",
+    family: "Qwen3",
+    category: "llm",
+    architecture: "Dense 4B 大语言模型（GGUF）",
+    version: "Q4_K_M",
+    description:
+      "在本机通过 llama.cpp 运行的中文/日文翻译模型。权重与推理全部留在本地，不连接任何远程 API；16 GB 统一内存设备可加载，实际速度尚未测量。",
+    languages: ["中文", "日语", "英语"],
+    operatingSystems: ["macOS 15+", "Windows 10+"],
+    cpuArchitectures: ["arm64", "x86_64"],
+    runtimes: ["cpu", "metal", "vulkan"],
+    devices: ["cpu", "gpu"],
+    memoryRequirementGb: 6,
+    license: "Apache-2.0",
+    sourceUrl: "https://huggingface.co/Qwen/Qwen3-4B-GGUF",
+    defaultVariantId: "qwen3-4b-q4km",
+    engineState: "coming_soon",
+    variants: [
+      variant({
+        id: "qwen3-4b-q4km",
+        quantization: "q4_k_m",
+        sizeBytes: 2_497_280_256,
+        files: ["Qwen3-4B-Q4_K_M.gguf"],
+        // Full LFS object id from the Hugging Face repository metadata.
+        sha256: "7485fe6f11af29433bc51cab58009521f205840f5b4ae3a32fa7f92e8534fdf5",
+        downloadUrl:
+          "https://huggingface.co/Qwen/Qwen3-4B-GGUF/resolve/main/Qwen3-4B-Q4_K_M.gguf",
+        runtimes: ["cpu", "metal", "vulkan"],
+        compatibility: "not_tested",
+        compatibilityNote:
+          "权重来源与大小已核对；llama.cpp 运行时尚未接入，未做真实推理或速度验证。",
+      }),
+    ],
+  },
+];
+
+export function modelById(id: string): ModelRecord | undefined {
+  return modelCatalog.find((model) => model.id === id);
+}
+
+export function variantById(model: ModelRecord, variantId: string): ModelVariant | undefined {
+  return model.variants.find((item) => item.id === variantId);
+}
+
+export function installedBytes(models: ModelRecord[]): number {
+  return models.reduce(
+    (sum, model) =>
+      sum +
+      model.variants
+        .filter((item) => item.installed)
+        .reduce((inner, item) => inner + item.sizeBytes, 0),
+    0,
+  );
+}
