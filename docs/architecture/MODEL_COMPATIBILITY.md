@@ -65,13 +65,15 @@ Phase 4 接入真实引擎后，以下后缀才会重新生效：
 
 ## 5. 平台可用性
 
-`src/features/lab/labConfig.ts` 的 `platformRuntimeAvailability` 目前只假定 CPU 可用：
+`src/features/lab/labConfig.ts` 的 `platformRuntimeAvailability` 目前只把 CPU 标为可用：
 
 - 所有平台：`cpu` 可用。
-- `metal` / `mlx` / `coreml` / `onnxruntime`：未检测，界面显示「设备检测尚未接入（Phase 2）」。
-- `vulkan` / `cuda` / `directml`：未检测，仅保留平台说明。
+- `metal` / `mlx` / `coreml` / `onnxruntime`：没有可用的推理运行时，界面显示「推理运行时未接入」。
+- `vulkan` / `cuda` / `directml`：同上，仅保留平台说明。
 
-不存在「远程 API」后端：本项目不使用远程 LLM 或 API Key（ADR-014）。`get_hardware_profile` 落地后，这张表必须改为由检测结果驱动，并同步模型中心与设置页文案。
+设备档案（`get_hardware_profile`，ADR-016）会实测操作系统、CPU、内存与 GPU，并在 macOS 上报告平台是否提供 Metal。这属于**平台能力**，不等于推理后端可用：模型中心顶部「可用运行时」仍只显示 CPU，直到 Phase 4 有真实引擎并由实测结果驱动这张表。
+
+不存在「远程 API」后端：本项目不使用远程 LLM 或 API Key（ADR-014）。
 
 ## 6. 真实测试接入要求（Phase 4）
 

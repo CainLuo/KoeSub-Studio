@@ -11,9 +11,17 @@ import { EditorPage } from "@/features/editor/EditorPage";
 import { SettingsPage } from "@/features/settings/SettingsPage";
 import { NotFoundPage } from "@/features/system/NotFoundPage";
 import { useAppStore } from "@/store/appStore";
+import { useSystemStore } from "@/store/systemStore";
 
 export function App() {
   const settings = useAppStore((state) => state.settings);
+  const detectHardware = useSystemStore((state) => state.detect);
+
+  // Probe once per launch; the store reports why detection is unavailable
+  // instead of falling back to a cached or invented profile.
+  useEffect(() => {
+    void detectHardware();
+  }, [detectHardware]);
 
   useEffect(() => {
     const root = document.documentElement;

@@ -238,3 +238,41 @@ dist/assets/index-D1Sfjxld.js   459.89 kB │ gzip: 138.46 kB │ map: 2,135.16 
 修复：`ComparePanel` 对 `EngineUnavailableError` 与未知异常都把 `running`/`queued` 行改为 `failed` 并重置进度；`setProgress(100)` 只在未被取消的正常结束路径上执行。
 
 验证方式：临时把 `modelCatalog` 的默认 `installed` 改为 `true`（仅本地，已还原），在 `#/lab` → 多模型对比 → 开始对比测试。结果：3 行全部显示「失败」，指标列为 `—`，进度条不再渲染，`历史记录 0` / `0 条测试记录`。还原后重新构建通过。
+
+## 10. Phase 2 — 设备检测（2026-11-27）
+
+### 10.1 检查
+
+| 检查项 | 命令 | 结果 |
+| --- | --- | --- |
+| Rust 单元测试 | `cargo test --lib` | 通过，4 passed（解析、回退、OS 名拆分、本机实测） |
+| TypeScript | `npx tsc -b` | 退出码 0 |
+| 前端构建 | `npm run build` | 退出码 0，`index-B52SSDQt.js` 463.25 kB（gzip 139.78 kB） |
+| 桌面壳实机 | `npm run tauri:dev` | 启动成功，前端启动时自动调用 `get_hardware_profile` |
+| 浏览器预览 | `npm run dev` → `#/`、`#/settings` | 显示「无法检测」与原因，无控制台错误 |
+
+### 10.2 本机实测字段（macOS 27.2.1 / arm64）
+
+| 字段 | 实测值 |
+| --- | --- |
+| `osName` / `osVersion` | macOS / 27.2.1 |
+| `cpuModel` | Apple M2 Pro |
+| `cpuArchitecture` | aarch64 |
+| `cpuCores` | 12 |
+| `memoryGb` | 16.0 |
+| `gpuModel` | Apple M2 Pro |
+| `acceleration` | Metal（平台能力；推理运行时未接入） |
+| `dataSource` | detected |
+
+`npm run tauri:dev` 日志：
+
+```text
+INFO koesub_studio_lib: hardware profile detected os=Some("macOS") os_version=Some("27.2.1") cpu=Some("Apple M2 Pro") cores=12 memory_gb=16.0 gpu=Some("Apple M2 Pro") acceleration=["Metal"]
+```
+
+### 10.3 失败与回退
+
+- 浏览器预览（`npm run dev`）没有 Tauri IPC：状态「无法检测」，文案「浏览器预览无法读取系统信息…」，`profile` 保持 `null`。
+- macOS `system_profiler` 结构变化：`parse_profiler_json` 返回 `None` 字段而不是猜测；单元测试 `unknown_schema_yields_no_guesses` 覆盖。
+- Windows GPU 探测（PowerShell CIM）仅编译通过，**未在 Windows 实机验证**。
+- 未做：重启后项目/字幕保留（SQLite 未实现）。

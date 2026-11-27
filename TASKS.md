@@ -1,8 +1,8 @@
 # TASKS
 
 > 更新时间：2026-11-27
-> 当前阶段：**Phase 1 — UI Preview（P0 数据诚实纠偏已完成）**
-> 阶段状态：**NEEDS_REVIEW**（UI、构建与数据诚实已符合第 24.1 章；仍缺 SQLite 与真实能力，等待人工验收）
+> 当前阶段：**Phase 2 — 设备检测与持久化（设备检测已完成，SQLite 未开始）**
+> 阶段状态：**IN_PROGRESS**（Phase 1 UI 仍待人工验收；设备检测已 macOS 实机验证）
 
 ## 0. 最新结论（2026-11-27 合规审查）
 
@@ -24,6 +24,13 @@
 - 文档冲突已按 WORK_SPEC 第五节消除：`AGENTS.md`、`README.md`、`MODEL_COMPATIBILITY.md`、`PHASE_01_UI.md`、根 `PROJECT_SPEC.md` 与规格 24.5 / ADR-015。
 - 验证：`npx tsc -b` 退出码 0；`npm run build` 退出码 0（459.89 kB / gzip 138.46 kB）。
 - 浏览器走查（详见 `TEST_REPORT.md` §9.4）发现并修复 5 处：项目页无项目空态文案、模型中心写死的「可用运行时」与旧「演示数据」横幅、实验室失败却显示 100% 进度、Dashboard 最近项目空表。修复后 `tsc -b` / `build` 均退出码 0（460.42 kB / gzip 138.54 kB）。
+
+### 0.2 设备检测落地（2026-11-27，Phase 2 首项）
+
+- Rust `get_hardware_profile`（`src-tauri/src/hardware.rs`）：`sysinfo` + macOS `system_profiler` / Windows CIM 探测 GPU；本机实测 macOS 27.2.1 · Apple M2 Pro · 12 核 · 16 GB · GPU Apple M2 Pro · Metal（平台能力）。
+- 前端：`systemService` 映射契约，`systemStore` 管理 `idle/detecting/detected/unavailable/failed`，启动自动探测一次，工作台与设置页可重新检测。
+- 浏览器预览不可探测：显示「无法检测」与原因，`profile` 保持 `null`，不回退任何推测值。
+- 验证：`cargo test --lib` 4 passed；`tsc -b` / `npm run build` 退出码 0；`npm run tauri:dev` 日志确认前端真实调用了该命令。详见 `TEST_REPORT.md` §10。
 
 ## 1. 当前完成位置
 
@@ -67,7 +74,9 @@ Phase 1 全部子任务已完成：
 ## 3. 尚未完成 / 已知限制
 
 - 真实 ASR、VAD、对齐、翻译均未实现（按计划属于 Phase 4–9）。
-- 模型下载器、真实设备检测、实验室推理引擎均未实现，界面显示 `NOT_IMPLEMENTED`。
+- 模型下载器、实验室推理引擎均未实现，界面显示 `NOT_IMPLEMENTED`。
+- 设备检测只有 macOS 实机验证；Windows 探测分支编译通过但未在 Windows 运行。
+- SQLite 持久化与原生文件选择未开始（Phase 2 剩余部分）。
 - 项目、字幕、模型安装状态仅存于内存，刷新即重置。
 - 导出使用浏览器下载，不是原生保存对话框。
 - 无自动化测试套件（Vitest / Playwright 尚未引入）。
@@ -91,7 +100,7 @@ Phase 1 全部子任务已完成：
    - 选择随包分发或首次运行下载的 llama.cpp 运行时；
    - 用真实 Qwen3-4B 生成一条字幕的中文译文，记录耗时与内存；
    - 运行时缺失时返回 `Missing runtime dependency`，不回退远程。
-3. **Phase 2C：真实设备检测**（`get_hardware_profile`，`sysinfo` + 平台 GPU API），替换 `mockHardware`。
+3. **Phase 2 剩余：SQLite 持久化 + 原生文件选择**（设备检测已完成，见 §0.2）。
 4. 把项目/字幕持久化设计写入 `DECISIONS.md`（SQLite schema）。
 5. 清理剩余未验证的模型来源：没有可核对 SHA-256 的条目必须标记「来源待验证」并禁止下载。
 

@@ -48,8 +48,8 @@ features  ──►  store  ──►  domain
 | `src/domain/` | 领域类型、中文标签、字幕 QC、SRT 构建、默认设置 |
 | `src/data/` | 模型目录（元数据，全部 `not_tested`） |
 | `src/fixtures/` | 示例项目/字幕/任务/测试历史，默认不加载（`VITE_DEMO_FIXTURES`） |
-| `src/store/` | 三个 zustand store，见下节 |
-| `src/services/` | `labService`（引擎未实现占位）、`systemService`（硬件未检测占位）、`desktopBridge`（Tauri 运行时判定） |
+| `src/store/` | 四个 zustand store，见下节 |
+| `src/services/` | `labService`（引擎未实现占位）、`systemService`（`get_hardware_profile` 调用与错误类型）、`desktopBridge`（Tauri 运行时判定） |
 | `src/features/` | 页面及其私有子组件 |
 | `src/lib/` | `cn`、时间/字节格式化、JSON/文本下载 |
 | `src-tauri/` | Tauri 配置、Rust 入口、能力声明、图标 |
@@ -77,6 +77,12 @@ features  ──►  store  ──►  domain
 - 模型目录（全部未安装，没有任何下载定时器或假进度）
 - `removeVariant` / `setDefaultVariant` 只修改内存目录
 - 测试记录 `testRuns` 默认为空，按时间倒序插入；只有真实引擎的测量结果才允许写入
+
+### `systemStore`（内存，不持久化）
+
+- `profile: HardwareProfile | null`、`status: idle | detecting | detected | unavailable | failed`、`error`
+- 启动时自动探测一次；工作台与设置页的「重新检测」重跑 `get_hardware_profile`
+- 失败时 `profile` 保持 `null`：不缓存上一次的档案，也不填推测值
 
 ## 5. 数据流：一次模型测试
 

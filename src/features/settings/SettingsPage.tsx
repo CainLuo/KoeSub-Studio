@@ -9,11 +9,13 @@ import {
   Languages,
   Monitor,
   Palette,
+  RefreshCw,
   RotateCcw,
   ShieldCheck,
   Trash2,
 } from "lucide-react";
-import { hardwareProfile, reportedLogicalCores } from "@/services/systemService";
+import { reportedLogicalCores } from "@/services/systemService";
+import { useSystemStore } from "@/store/systemStore";
 import { installedBytes } from "@/data/modelCatalog";
 import { formatBytes, formatDateTime } from "@/lib/format";
 import { useAppStore } from "@/store/appStore";
@@ -44,6 +46,9 @@ export function SettingsPage() {
   const pushToast = useAppStore((state) => state.pushToast);
   const models = useModelStore((state) => state.models);
   const testRuns = useModelStore((state) => state.testRuns);
+  const hardware = useSystemStore((state) => state.profile);
+  const hardwareStatus = useSystemStore((state) => state.status);
+  const detectHardware = useSystemStore((state) => state.detect);
 
   const [activeSection, setActiveSection] = useState<SectionId>("appearance");
   const [resetOpen, setResetOpen] = useState(false);
@@ -192,11 +197,18 @@ export function SettingsPage() {
               description="默认不同时加载多个大型模型"
             />
             <div className="grid grid-cols-1 gap-3 px-4 pb-4 sm:grid-cols-2">
-              <Field label={`CPU 线程数 · ${settings.cpuThreads}`} hint={`WebView 报告 ${reportedLogicalCores} 个逻辑核心；Phase 2 改为真实检测`}>
+              <Field
+                label={`CPU 线程数 · ${settings.cpuThreads}`}
+                hint={
+                  hardware
+                    ? `本机检测到 ${hardware.cpuCores} 个逻辑核心（get_hardware_profile）`
+                    : `WebView 报告 ${reportedLogicalCores} 个逻辑核心；硬件尚未检测`
+                }
+              >
                 <input
                   type="range"
                   min={1}
-                  max={Math.max(reportedLogicalCores, settings.cpuThreads)}
+                  max={Math.max(hardware?.cpuCores ?? reportedLogicalCores, settings.cpuThreads)}
                   value={settings.cpuThreads}
                   onChange={(event) => updateSettings({ cpuThreads: Number(event.target.value) })}
                   className="w-full accent-[var(--accent-color)]"
@@ -234,7 +246,13 @@ export function SettingsPage() {
                 />
               </Field>
               <div className="sm:col-span-2 rounded-[7px] border border-line bg-panel-2/40 px-3 py-2 text-[10px] leading-relaxed text-ink-3">
-                内存与加速后端尚未检测（Phase 2 接入 get_hardware_profile）。建议识别与 4B 翻译模型分时加载。
+                {hardware
+                  ? `本机 ${hardware.memoryGb} GB 内存 · 平台加速能力：${
+                      hardware.acceleration.length > 0 ? hardware.acceleration.join(" / ") : "平台未报告"
+                    }。推理运行时尚未接入；建议识别与 4B 翻译模型分时加载。`
+                  : hardwareStatus === "unavailable"
+                    ? "浏览器预览无法读取系统信息；在桌面应用中会通过 get_hardware_profile 检测。建议识别与 4B 翻译模型分时加载。"
+                    : "本机硬件尚未检测；可在工作台「当前设备」中重新检测。建议识别与 4B 翻译模型分时加载。"}
               </div>
             </div>
           </Panel>
@@ -355,30 +373,41 @@ export function SettingsPage() {
                 <span className="text-ink-3">版本</span><span className="text-right text-ink-2">0.1.0 (Phase 1)</span>
                 <span className="text-ink-3">平台</span>
                 <span className="text-right text-ink-2">
-                  {hardwareProfile
-                    ? `${hardwareProfile.osName} ${hardwareProfile.osVersion} · ${hardwareProfile.cpuArchitecture}`
+                  {hardware
+                    ? `${[hardware.osName, hardware.osVersion].filter(Boolean).join(" ") || "未检测"} · ${hardware.cpuArchitecture}`
                     : "未检测"}
                 </span>
                 <span className="text-ink-3">硬件</span>
                 <span className="text-right text-ink-2">
-                  {hardwareProfile ? `${hardwareProfile.cpuModel} · ${hardwareProfile.memoryGb} GB` : "未检测"}
+                  {hardware ? `${hardware.cpuModel ?? "CPU 未检测"} · ${hardware.memoryGb} GB` : "未检测"}
                 </span>
                 <span className="text-ink-3">检测时间</span>
                 <span className="text-right text-ink-2">
-                  {hardwareProfile ? formatDateTime(hardwareProfile.detectedAt) : "—"}
+                  {hardware ? formatDateTime(hardware.detectedAt) : "—"}
                 </span>
                 <span className="text-ink-3">推理状态</span><span className="text-right text-warn">引擎未接入（NO ENGINE）</span>
               </div>
               <div className="flex items-center justify-between border-t border-line pt-2.5">
                 <span className="text-[10px] text-ink-3">目标：macOS ARM64 · Windows x64 · Windows ARM64</span>
-                <Button
-                  size="xs"
-                  variant="ghost"
-                  icon={<Monitor size={11} />}
-                  onClick={() => pushToast({ tone: "info", title: "自动更新将在 Phase 11 接入" })}
-                >
-                  检查更新
-                </Button>
+                <div className="flex items-center gap-2">
+                  <Button
+                    size="xs"
+                    variant="ghost"
+                    icon={<RefreshCw size={11} className={cn(hardwareStatus === "detecting" && "animate-spin")} />}
+                    disabled={hardwareStatus === "detecting"}
+                    onClick={() => void detectHardware()}
+                  >
+                    重新检测硬件
+                  </Button>
+                  <Button
+                    size="xs"
+                    variant="ghost"
+                    icon={<Monitor size={11} />}
+                    onClick={() => pushToast({ tone: "info", title: "自动更新将在 Phase 11 接入" })}
+                  >
+                    检查更新
+                  </Button>
+                </div>
               </div>
             </div>
           </Panel>

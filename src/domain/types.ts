@@ -230,14 +230,19 @@ export interface TestRun {
   dataSource: "mock" | "engine";
 }
 
+/**
+ * Measured device profile. Every nullable field is one the platform did not
+ * report: the UI shows 「未检测」 rather than filling it in.
+ */
 export interface HardwareProfile {
-  osName: string;
-  osVersion: string;
-  cpuModel: string;
+  osName: string | null;
+  osVersion: string | null;
+  cpuModel: string | null;
   cpuArchitecture: string;
   cpuCores: number;
   memoryGb: number;
-  gpuModel: string;
+  gpuModel: string | null;
+  /** Platform capabilities advertised by the OS, not usable runtimes. */
   acceleration: string[];
   detectedAt: string;
   dataSource: "detected";

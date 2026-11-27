@@ -2,6 +2,21 @@
 
 所有重要变更记录在此。格式参考 Keep a Changelog，版本遵循语义化版本。
 
+## [Unreleased] — 2026-11-27（Phase 2 设备检测）
+
+### 新增
+
+- Rust `get_hardware_profile`（`src-tauri/src/hardware.rs`）：`sysinfo` 读取 OS/CPU/内存/核心数，平台探测 GPU（macOS `system_profiler -json`，Windows `Win32_VideoController`），返回 `dataSource: "detected"`。
+- `src/store/systemStore.ts`：检测状态 `idle / detecting / detected / unavailable / failed`，启动时自动探测一次，不持久化缓存。
+- 工作台「当前设备」的「重新检测」真实生效；设置页「关于」新增「重新检测硬件」。
+
+### 变更
+
+- `HardwareProfile` 的 `osName` / `osVersion` / `cpuModel` / `gpuModel` 改为可空：平台没报告的字段为 `null`，界面显示「未检测」。
+- `acceleration` 只列操作系统报告的**平台能力**（本机为 Metal），并注明「推理运行时未接入」；`platformRuntimeAvailability` 仍只有 CPU 可用。
+- 浏览器预览无法调用 Tauri：状态为「无法检测」并给出原因，不回退任何缓存或推测值。
+- `tracing` 过滤器同时匹配 `koesub_studio_lib`，Rust 日志不再被默认过滤器丢弃。
+
 ## [Unreleased] — 2026-11-27（P0 数据诚实纠偏）
 
 按 `PROJECT_AUDIT.md` §6 的 P0 表清除以 Mock 冒充业务状态的实现；UI、设计系统、领域纯函数与失败语义保留。

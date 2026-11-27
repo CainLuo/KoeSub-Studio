@@ -1,10 +1,11 @@
 use serde::Serialize;
 
+mod hardware;
+
 /// Compile-time build facts exposed to the UI.
 ///
 /// Deliberately limited to information the binary can report without extra
-/// dependencies. CPU/GPU/memory probing belongs to the Phase 2 device-detection
-/// module and will replace the mock hardware profile.
+/// dependencies. CPU/GPU/memory probing lives in `hardware`.
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BuildInfo {
@@ -30,12 +31,31 @@ fn get_build_info() -> BuildInfo {
     }
 }
 
+/// Real device probing: OS, CPU, memory and GPU are read from this machine.
+/// Nothing is inferred — unsupported fields stay `null` for the UI to render
+/// as 「未检测」.
+#[tauri::command]
+fn get_hardware_profile() -> hardware::HardwareProfile {
+    let profile = hardware::detect();
+    tracing::info!(
+        os = ?profile.os_name,
+        os_version = ?profile.os_version,
+        cpu = ?profile.cpu_model,
+        cores = profile.cpu_cores,
+        memory_gb = profile.memory_gb,
+        gpu = ?profile.gpu_model,
+        acceleration = ?profile.acceleration,
+        "hardware profile detected"
+    );
+    profile
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tracing_subscriber::fmt()
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_default_env()
-                .unwrap_or_else(|_| "koesub_studio=info".into()),
+                .unwrap_or_else(|_| "koesub_studio=info,koesub_studio_lib=info".into()),
         )
         .init();
 
@@ -46,7 +66,10 @@ pub fn run() {
     );
 
     tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![get_build_info])
+        .invoke_handler(tauri::generate_handler![
+            get_build_info,
+            get_hardware_profile
+        ])
         .run(tauri::generate_context!())
         .expect("error while running the KoeSub Studio shell");
 }

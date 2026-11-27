@@ -24,9 +24,9 @@ KoeSub Studio 是一个跨平台、本地优先的 AI 日语双语字幕工作�
 
 ## 2. 当前阶段
 
-**Phase 1 — UI Preview：`NEEDS_REVIEW`。**
+**Phase 1 — UI Preview：`NEEDS_REVIEW`（等待人工验收）；Phase 2 — 设备检测与持久化：`IN_PROGRESS`。**
 
-UI 骨架、设计系统与交互已完成并通过构建，但应用状态尚未真实化：没有 SQLite 持久化、没有设备检测、没有模型下载器、没有推理引擎。
+UI 骨架、设计系统与交互已完成并通过构建。Phase 2 已完成真实设备检测（`get_hardware_profile`，macOS 实机验证）；仍没有 SQLite 持久化、模型下载器与推理引擎。
 
 - 未实现的功能在界面上显示 `NOT_IMPLEMENTED`，并提供真实失败原因。
 - 示例数据只存在于 `src/fixtures/`，默认不加载（需显式 `VITE_DEMO_FIXTURES=true`）。
@@ -98,4 +98,4 @@ npm run tauri:build  # 桌面打包
 
 ## 6. 下一阶段入口
 
-Phase 2 从 `src-tauri/` 的真实设备检测开始：用 Rust 获取 OS / CPU / 内存 / GPU，填充 `src/services/systemService.ts` 目前为 `null` 的硬件档案，并保留 `dataSource: "detected"` 与「重新检测」交互。不要先做 ASR 命令行 PoC。
+Phase 2 的设备检测已完成（`src-tauri/src/hardware.rs` → `get_hardware_profile`，前端 `systemStore`）。下一步是 Phase 2 剩余部分：SQLite 持久化与原生文件选择，然后是 Phase 3 模型下载器。不要先做 ASR 命令行 PoC。

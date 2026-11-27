@@ -102,3 +102,14 @@
 - **决策**：把规格第 24.5 章改为「`docs/PROJECT_SPEC.md` 为唯一权威完整规格，根目录 `PROJECT_SPEC.md` 只是索引，不复制正文」。根索引保留定位、阶段、不可变约束与冲突处理规则，并显式引用本 ADR。
 - **影响**：不再存在两份正文需要同步，也就不会漂移；任何规格修订只改 `docs/PROJECT_SPEC.md`，并在 `CHANGELOG.md` 记录。
 - **替代方案（未采用）**：把 1865 行正文复制到根目录，会立即出现双份维护和漂移风险。
+
+## ADR-016：设备检测用 `sysinfo` + 平台命令，平台能力与运行时可用性分开
+
+- **背景**：Phase 2 需要真实设备档案；规格要求兼容性只来自实测，禁止把平台能力当成可用后端。
+- **决策**：
+  1. 依赖 `sysinfo`（MIT）读取操作系统、CPU 型号与核心数、内存总量；macOS 用 `system_profiler -json` 取芯片名与 GPU，Windows 用 `Get-CimInstance Win32_VideoController` 取 GPU 名（`CREATE_NO_WINDOW`，不闪控制台）。
+  2. `HardwareProfile.acceleration` 只列操作系统自报的能力（本机为 Metal），字段含义是「平台能力」，不是运行时可用性；实验室与模型中心的「可用运行时」仍只有 CPU，直到 Phase 4 有真实引擎。
+  3. 平台没报告的字段序列化为 `null`，UI 显示「未检测」；浏览器预览抛 `HardwareProbeUnavailableError`，不回退缓存或 Mock。
+  4. 探测状态放在 `systemStore` 且不持久化：缓存的档案会脱离它描述的机器。
+- **影响**：新增依赖 `sysinfo` 与系统命令调用；`get_hardware_profile` 契约由 `src-tauri/src/hardware.rs` 与 `DesktopHardwareProfile` 双向镜像，字段变更需同步两处。
+- **替代方案（未采用）**：`wgpu` 枚举适配器（跨平台但编译体积大）；`metal` crate（只覆盖 macOS）。

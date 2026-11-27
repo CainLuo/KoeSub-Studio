@@ -19,19 +19,19 @@ export interface LabConfigState {
 /**
  * Runtime availability on the current machine.
  *
- * Only the CPU is assumed present. Every accelerated backend stays unavailable
- * until `get_hardware_profile` (Phase 2) actually detects it — offering Metal or
- * MLX before that would be an unmeasured claim.
+ * Only the CPU path exists. Device detection (Phase 2) reports what the platform
+ * offers, but no accelerated runtime is bundled yet, so offering Metal or MLX
+ * here would promise something that would fail at load time.
  */
 export const platformRuntimeAvailability: Record<RuntimeBackend, { available: boolean; note?: string }> = {
   cpu: { available: true },
-  metal: { available: false, note: "设备检测尚未接入（Phase 2）" },
-  mlx: { available: false, note: "设备检测尚未接入（Phase 2）" },
-  coreml: { available: false, note: "设备检测尚未接入（Phase 2）" },
+  metal: { available: false, note: "平台可能支持 Metal，但推理运行时未接入" },
+  mlx: { available: false, note: "推理运行时未接入" },
+  coreml: { available: false, note: "推理运行时未接入" },
   onnxruntime: { available: false, note: "ONNX Runtime 尚未接入（Phase 5）" },
-  vulkan: { available: false, note: "Vulkan 仅用于 Windows，尚未检测" },
-  cuda: { available: false, note: "未检测到 NVIDIA CUDA" },
-  directml: { available: false, note: "DirectML 仅适用于 Windows" },
+  vulkan: { available: false, note: "推理运行时未接入" },
+  cuda: { available: false, note: "推理运行时未接入" },
+  directml: { available: false, note: "推理运行时未接入" },
 };
 
 export const testableCategories = ["asr", "aligner", "vad"] as const;

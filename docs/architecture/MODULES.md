@@ -58,7 +58,7 @@ features ─► store ─► domain
 | 文件 | 职责 | 注意 |
 | --- | --- | --- |
 | `labService.ts` | 实验室引擎占位：只记录已知事实并抛出 `EngineUnavailableError` | 不得生成 `TestRun` 或任何指标 |
-| `systemService.ts` | 硬件档案占位（`null`）与 WebView 报告的逻辑核心数 | 不得填写型号、内存、GPU 或加速后端 |
+| `systemService.ts` | 调用 `get_hardware_profile` 并映射契约；浏览器内抛 `HardwareProbeUnavailableError`；另导出 WebView 报告的逻辑核心数 | 不得填写型号、内存、GPU 或加速后端；未报告字段保持 `null` |
 | `desktopBridge.ts` | 检测 Tauri 环境并调用 `get_build_info` | 浏览器返回 `null`，不伪造 |
 
 `labService` 接收 `AbortSignal`，当前实现没有异步等待，取消会抛 `LabCancelledError`。

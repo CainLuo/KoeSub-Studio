@@ -11,7 +11,6 @@ import {
   TriangleAlert,
   Workflow,
 } from "lucide-react";
-import { hardwareProfile } from "@/services/systemService";
 import { installedBytes } from "@/data/modelCatalog";
 import { formatBytes, formatClock, formatRelative } from "@/lib/format";
 import { pipelineStageLabels } from "@/domain/labels";
@@ -148,7 +147,7 @@ export function DashboardPage() {
             )}
           </div>
         </Panel>
-        <HardwarePanel hardware={hardwareProfile} />
+        <HardwarePanel />
       </div>
 
       <div className="grid grid-cols-1 gap-3 xl:grid-cols-3">

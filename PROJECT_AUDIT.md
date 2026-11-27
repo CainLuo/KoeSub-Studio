@@ -211,7 +211,7 @@ FFmpeg/FFprobe、VAD、ASR、对齐、本地 llama.cpp 翻译、真实播放器�
 | 模型目录改为真实来源：删除所有假 `installed`、假 `downloadProgress`、假兼容性结论；截断哈希条目一律标「来源待验证」并禁用下载 | `src/data/modelCatalog.ts` | 只剩 Qwen3-4B 可下载；其余显示 `NOT_TESTED` / 待验证 |
 | `mockLabService` 改名为 `notImplementedLabService`：只返回结构化 `Missing runtime dependency`，不生成任何指标 | `src/services/mockLabService.ts`、`useLabRunner.ts`、`ComparePanel.tsx` | 实验室点击运行会真实失败，UI 显示原因与下一步 |
 | 删除 `modelStore` 的假下载定时器，下载按钮在 `download_model` 命令实现前禁用并显示 `NOT_IMPLEMENTED` | `src/store/modelStore.ts`、`ModelCard.tsx`、`ModelDetailModal.tsx` | 不再产生假进度与假校验提示 |
-| 硬件信息改为真实检测或显式未知；`platformRuntimeAvailability` 由检测结果驱动 | `DashboardPage.tsx`、`SettingsPage.tsx`、`labConfig.ts`、`HardwarePanel.tsx` | 未检测时显示「未检测」，不显示 M1 Pro / Metal 可用 |
+| 硬件信息改为真实检测或显式未知；`platformRuntimeAvailability` 由检测结果驱动 | `DashboardPage.tsx`、`SettingsPage.tsx`、`labConfig.ts`、`HardwarePanel.tsx` | 未检测时显示「未检测」，不显示 M1 Pro / Metal 可用（P0 先置 `null`；真实检测于 2026-11-27 由 `get_hardware_profile` 完成，见 ADR-016） |
 | 新建项目的音轨检测显式禁用，提示 Phase 5 接入 | `NewProjectModal.tsx` | 不再复制样片音轨 |
 | `engineState` 去掉 `"mock"` | `domain/types.ts` | 与新规格一致 |
 
@@ -224,7 +224,7 @@ FFmpeg/FFprobe、VAD、ASR、对齐、本地 llama.cpp 翻译、真实播放器�
 
 ### P2 — Phase 2 真实能力（按 ADR-014 与 TASKS 既定顺序）
 
-1. `get_hardware_profile`：`sysinfo` + 平台 GPU 探测，返回 `dataSource: "detected"`。
+1. `get_hardware_profile`：`sysinfo` + 平台 GPU 探测，返回 `dataSource: "detected"`。**2026-11-27 已完成**（`src-tauri/src/hardware.rs`，验证见 `TEST_REPORT.md` §10）。
 2. SQLite：schema（projects / cues / asr_runs / test_runs / settings）、迁移、`projectStore` 持久化替换。
 3. 模型下载器：`download_model` / `cancel_download`，流式写 `.part`、Range 续传、SHA-256 校验失败删除临时文件、真实进度事件。
 4. llama.cpp 运行时纵切：一条字幕的真实翻译，缺失时返回 `Missing runtime dependency`。
