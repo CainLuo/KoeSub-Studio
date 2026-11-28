@@ -159,5 +159,6 @@
   8. 进度用 `model-download-progress` 事件（每 256 KiB 一次），前端 store 不做定时器推算。
   9. 取消与失败必须可区分：`download_model` 拒绝 `DownloadFailure { kind: cancelled | failed, message }`，前端按 `kind` 显示「已暂停 · 可续传」（`.part` 保留，进度按磁盘长度上报）或「下载失败」。不用错误文案匹配来判断，也不把取消当成失败。
   10. 只安装单文件变体：`DownloadRequest.files` 为完整文件列表，`len() != 1` 在传输前拒绝，避免只下第一个文件就写入 `model_files` 行。
+  11. 命令层测试用 `tauri` 的 `test` feature（只写在 dev-dependencies，不进发布包）：`MockRuntime` + 内存 SQLite 建无窗口 App，直接 `block_on(download_model(...))`，把失败分类、`.part` 保留与 `model_files` 行都变成可断言的事实。代价是 `download_model` 与 `resolve_directory` 泛型到 `R: Runtime`；用 `cargo build --lib` 单独确认发布配置仍编译。不引入前端测试框架（见 `TEST_REPORT.md` §13.5 的剩余边界）。
 - **影响**：下载需要真实网络；本机到 `huggingface.co` 超时，实际拉取未验证（见 `TEST_REPORT.md` §13）。下载队列、限速、分片并发未实现。
 - **替代方案（未采用）**：`reqwest`（async + tokio，功能过剩）；`tauri-plugin-http`（大文件流经前端，内存与可靠性更差）；shell 调 `curl`（跨平台与错误处理不可控）。

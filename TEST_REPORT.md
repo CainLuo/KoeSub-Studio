@@ -408,14 +408,29 @@ cargo test --lib --ignored network -> FAILED: Unable to connect ... connection t
 
 | 检查项 | 命令 | 结果 |
 | --- | --- | --- |
-| Rust 单元测试 | `cargo test --lib` | 通过，25 passed / 1 ignored（新增 `refuses_variants_made_of_several_files`） |
+| Rust 单元测试 | `cargo test --lib` | 通过，28 passed / 1 ignored |
+| Rust 库构建（不含 dev-dependencies） | `cargo build --lib` | 退出码 0，泛型命令与 `generate_handler!` 在发布配置下仍编译 |
 | TypeScript | `npx tsc -b` | 退出码 0 |
-| 前端构建 | `npm run build` | 退出码 0，`index-DLXmvWx9.js` 474.62 kB（gzip 143.49 kB） |
+| 前端构建 | `npm run build` | 退出码 0，`index-BotS6m0x.js` 474.56 kB（gzip 143.47 kB） |
 
 - 取消路径：`DownloadError::Cancelled` → `DownloadFailure { kind: "cancelled" }`，事件里的 `downloaded` 取 `.part` 的实际长度（此前固定发 0，进度会被清零）；前端 `modelStore` 据此把状态设为 `cancelled` 且不抛错误、不弹失败 toast，卡片与详情显示「已暂停 · 可继续」而不是「上次下载失败」。
 - 多文件变体：`DownloadRequest.fileName` 改为 `files: string[]`；0 个文件 → 「缺少模型文件名。」，≥2 个 → 「这个变体包含 N 个文件，下载器目前只支持单文件变体，因此没有下载任何文件。」，两者都是 `kind: "failed"`，传输前返回，不产生 `.part`，不写 `model_files`。
 - 单元测试覆盖：单文件返回文件名；空列表被拒绝；三文件变体被拒绝且错误信息包含文件数；路径注入与大小格式化原有 2 项仍通过。
-- **未验证**：界面内实际点击「取消」后的暂停文案与「继续下载」按钮未由自动化驱动（不做合成输入）；续传行为仍由 `downloads::tests::resumes_from_the_partial_file` 覆盖。
+
+### 13.5 命令层自动化（2026-11-28 补充）
+
+`model_commands::tests` 不再只测辅助函数：通过 dev-dependencies 打开 `tauri` 的 `test` feature，用 `MockRuntime` 建无窗口 App（内存 SQLite + 默认 `DownloadRegistry`），直接 `block_on(download_model(...))`，所以失败分类、文件系统与 `model_files` 行都是真实命令的结果。
+
+| 测试 | 覆盖 | 断言 |
+| --- | --- | --- |
+| `a_cancel_is_a_resumable_pause_not_a_failure` | 取消 → 暂停 → 续传 → 安装 | 本地服务端 600 KB、每 16 KiB 停 25 ms，120 ms 时调 `cancel_download` → 返回 `kind: cancelled`；`.part` 保留部分字节（`0 < 长度 < 全量`）；目标文件不存在；`model_files` 无行。随后同一请求续传 → 摘要一致、文件内容全等、`.part` 消失、恰好 1 行安装记录 |
+| `a_multi_file_variant_is_refused_before_any_transfer` | 三文件变体 | `kind: failed` 且文案含「3 个文件」；服务端**收到 0 个请求**；模型目录为空；无安装记录 |
+| `a_checksum_mismatch_is_a_failure_with_no_leftovers` | 真错误不是暂停 | 错误摘要 → `kind: failed` 且文案含 SHA-256；`.part` 与目标文件都不存在；无安装记录 |
+
+- 取消测试连续跑 3 次均通过（每次约 1.3 s），时序留了约 800 ms 余量，不依赖机器速度。
+- 基础设施：本地 HTTP 服务端、摘要与临时目录提取到 `src-tauri/src/test_support.rs`（`#[cfg(test)]`），新增 `serve_paced` 供传输途中取消；`downloads` 的 5 项原有测试改用同一套工具，断言未变。
+- 泛型化：`download_model` 与 `resolve_directory` 改为 `R: Runtime`，才能用 mock App 调用；`cargo build --lib` 单独验证发布配置仍然编译。
+- **仍未自动验证**：界面文字的渲染（「已暂停 · 可继续」「继续下载」）需要真实桌面窗口才能驱动，未做；它依赖的输入——命令返回的 `kind` 与 `.part` 长度——已由上面的测试固定。
 
 ### 13.5 未覆盖
 

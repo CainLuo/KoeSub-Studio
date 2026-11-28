@@ -8,6 +8,10 @@ mod media;
 mod model_commands;
 mod project_commands;
 
+/// Loopback HTTP server and fixtures used only by the test suites.
+#[cfg(test)]
+mod test_support;
+
 /// Compile-time build facts exposed to the UI.
 ///
 /// Deliberately limited to information the binary can report without extra

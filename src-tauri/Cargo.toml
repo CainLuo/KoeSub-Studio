@@ -26,6 +26,11 @@ tauri-plugin-dialog = "2"
 ureq = { version = "2", default-features = false, features = ["tls"] }
 sha2 = "0.10"
 
+[dev-dependencies]
+# Window-less mock runtime, so the command tests can call `download_model`
+# without a real webview.
+tauri = { version = "2", features = ["test"] }
+
 [profile.release]
 codegen-units = 1
 lto = true

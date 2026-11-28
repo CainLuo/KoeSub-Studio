@@ -128,7 +128,7 @@ struct ProgressPayload {
     state: &'static str,
 }
 
-#[derive(Serialize)]
+#[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DownloadOutcome {
     pub model_id: String,
@@ -166,7 +166,10 @@ fn single_file_name(files: &[String]) -> Result<&str, DownloadFailure> {
     }
 }
 
-fn resolve_directory(app: &AppHandle, raw: &str) -> Result<PathBuf, String> {
+fn resolve_directory<R: tauri::Runtime>(
+    app: &AppHandle<R>,
+    raw: &str,
+) -> Result<PathBuf, String> {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
         return Err("模型目录为空，请在设置中填写模型目录。".to_string());
@@ -249,8 +252,8 @@ fn progress_payload(
 }
 
 #[tauri::command]
-pub async fn download_model(
-    app: AppHandle,
+pub async fn download_model<R: tauri::Runtime>(
+    app: AppHandle<R>,
     registry: State<'_, DownloadRegistry>,
     request: DownloadRequest,
 ) -> Result<DownloadOutcome, DownloadFailure> {
@@ -466,6 +469,53 @@ pub fn remove_model_files(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::db::Database;
+    use crate::test_support::{digest, serve, serve_paced, temp_dir};
+    use std::time::Duration;
+    use tauri::Manager;
+
+    /// A window-less app carrying the state the commands read, so the tests
+    /// below drive `download_model` itself instead of only its helpers.
+    macro_rules! mock_app {
+        () => {
+            tauri::test::mock_builder()
+                .manage(DownloadRegistry::default())
+                .manage(DatabaseState::Ready(
+                    Database::open_in_memory().expect("in-memory database"),
+                ))
+                .build(tauri::test::mock_context(tauri::test::noop_assets()))
+                .expect("mock app")
+        };
+    }
+
+    fn installed_rows<R: tauri::Runtime>(app: &tauri::App<R>) -> usize {
+        match app.state::<DatabaseState>().inner() {
+            DatabaseState::Ready(database) => database
+                .with_connection(|conn| model_files::list(conn))
+                .expect("list model files")
+                .len(),
+            DatabaseState::Failed(reason) => panic!("database unavailable: {reason}"),
+        }
+    }
+
+    fn request(
+        directory: &std::path::Path,
+        url: String,
+        files: &[&str],
+        size_bytes: u64,
+        sha256: &str,
+    ) -> DownloadRequest {
+        DownloadRequest {
+            model_id: "qwen3-4b-gguf".to_string(),
+            variant_id: "qwen3-4b-q4km".to_string(),
+            category: "llm".to_string(),
+            directory: directory.to_string_lossy().into_owned(),
+            files: files.iter().map(|name| name.to_string()).collect(),
+            url,
+            size_bytes,
+            sha256: sha256.to_string(),
+        }
+    }
 
     #[test]
     fn rejects_file_names_that_escape_the_model_directory() {
@@ -505,5 +555,153 @@ mod tests {
     fn formats_sizes_for_the_error_message() {
         assert_eq!(readable(2_497_280_256), "2.3 GB");
         assert_eq!(readable(2_200_000), "2 MB");
+    }
+
+    /// The claim the UI depends on: a cancel stops the transfer, keeps what is
+    /// already on disk, writes no install record — and a second call resumes to
+    /// a real install instead of starting over.
+    #[test]
+    fn a_cancel_is_a_resumable_pause_not_a_failure() {
+        let body: Vec<u8> = (0..600_000u32).map(|index| (index % 251) as u8).collect();
+        let sha256 = digest(&body);
+        // 16 KiB every 25 ms: ~940 ms of transfer, so a cancel at 120 ms lands
+        // in the middle of a genuinely running download with time to spare.
+        let server = serve_paced(body.clone(), true, 16 * 1024, Duration::from_millis(25));
+        let dir = temp_dir("command-cancel");
+        let app = mock_app!();
+        let request = request(&dir, server.url(), &["model.bin"], body.len() as u64, &sha256);
+        let part = dir.join("model.bin.part");
+        let installed = dir.join("model.bin");
+
+        let cancel_handle = app.handle().clone();
+        let cancel = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(120));
+            let registry = cancel_handle.state::<DownloadRegistry>();
+            cancel_download(
+                "qwen3-4b-gguf".to_string(),
+                "qwen3-4b-q4km".to_string(),
+                registry,
+            )
+        });
+
+        let failure = tauri::async_runtime::block_on(download_model(
+            app.handle().clone(),
+            app.state::<DownloadRegistry>(),
+            request.clone(),
+        ))
+        .expect_err("a cancelled download must not report success");
+
+        assert!(
+            cancel.join().expect("cancel thread"),
+            "the cancel must reach the running download, not arrive after it"
+        );
+        assert!(
+            matches!(failure.kind, DownloadFailureKind::Cancelled),
+            "cancel must not be reported as a failure: {failure:?}"
+        );
+        let paused = std::fs::metadata(&part)
+            .expect("the partial file must be kept for a resume")
+            .len();
+        assert!(
+            paused > 0 && paused < body.len() as u64,
+            "the pause must keep the bytes already on disk, kept {paused}"
+        );
+        assert!(
+            !installed.exists(),
+            "a partial download must never land under its final name"
+        );
+        assert_eq!(
+            installed_rows(&app),
+            0,
+            "a cancelled download must not write an install record"
+        );
+
+        let outcome = tauri::async_runtime::block_on(download_model(
+            app.handle().clone(),
+            app.state::<DownloadRegistry>(),
+            request,
+        ))
+        .expect("the resume must finish");
+
+        assert_eq!(outcome.sha256, sha256);
+        assert_eq!(std::fs::read(&installed).expect("installed file"), body);
+        assert!(!part.exists(), "the partial file must be gone after the rename");
+        assert_eq!(installed_rows(&app), 1, "the resume must record one install");
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    /// A multi-file variant must be refused before any byte is requested, so it
+    /// can never be half-downloaded and still look installed.
+    #[test]
+    fn a_multi_file_variant_is_refused_before_any_transfer() {
+        let body = vec![7u8; 4096];
+        let sha256 = digest(&body);
+        let server = serve(body.clone(), true);
+        let dir = temp_dir("command-multi-file");
+        let app = mock_app!();
+        let request = request(
+            &dir,
+            server.url(),
+            &["model.safetensors", "config.json", "tokenizer.json"],
+            body.len() as u64,
+            &sha256,
+        );
+
+        let failure = tauri::async_runtime::block_on(download_model(
+            app.handle().clone(),
+            app.state::<DownloadRegistry>(),
+            request,
+        ))
+        .expect_err("a multi-file variant must be refused");
+
+        assert!(matches!(failure.kind, DownloadFailureKind::Failed));
+        assert!(failure.message.contains("3 个文件"), "{}", failure.message);
+        assert_eq!(
+            server.requests(),
+            0,
+            "the refusal must happen before any HTTP request"
+        );
+        assert_eq!(
+            std::fs::read_dir(&dir).expect("read model dir").count(),
+            0,
+            "a refused variant must not create any file"
+        );
+        assert_eq!(installed_rows(&app), 0);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    /// The other half of the claim: a real error is a failure, never a pause,
+    /// and it leaves no half-verified file behind.
+    #[test]
+    fn a_checksum_mismatch_is_a_failure_with_no_leftovers() {
+        let body = vec![3u8; 8192];
+        let server = serve(body.clone(), true);
+        let dir = temp_dir("command-checksum");
+        let app = mock_app!();
+        let request = request(
+            &dir,
+            server.url(),
+            &["model.bin"],
+            body.len() as u64,
+            &"0".repeat(64),
+        );
+        let part = dir.join("model.bin.part");
+        let installed = dir.join("model.bin");
+
+        let failure = tauri::async_runtime::block_on(download_model(
+            app.handle().clone(),
+            app.state::<DownloadRegistry>(),
+            request,
+        ))
+        .expect_err("a wrong digest must fail");
+
+        assert!(matches!(failure.kind, DownloadFailureKind::Failed));
+        assert!(failure.message.contains("SHA-256"), "{}", failure.message);
+        assert!(
+            !part.exists() && !installed.exists(),
+            "a corrupt download must leave neither file behind"
+        );
+        assert_eq!(installed_rows(&app), 0);
+        std::fs::remove_dir_all(&dir).ok();
     }
 }

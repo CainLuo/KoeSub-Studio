@@ -221,106 +221,9 @@ pub fn download_to_file(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::io::{BufRead, BufReader};
-    use std::net::TcpListener;
-    use std::path::PathBuf;
-    use std::sync::{Arc, Mutex};
+    use crate::test_support::{digest, serve, temp_dir};
+    use std::sync::Arc;
     use std::thread;
-
-    struct Server {
-        port: u16,
-        ranges: Arc<Mutex<Vec<String>>>,
-    }
-
-    impl Server {
-        fn url(&self) -> String {
-            format!("http://127.0.0.1:{}/model.bin", self.port)
-        }
-    }
-
-    /// Minimal single-file server. `honor_range` decides whether a `Range`
-    /// header produces 206 or a fresh 200, which is the behaviour the resume
-    /// path has to survive.
-    fn serve(body: Vec<u8>, honor_range: bool) -> Server {
-        let listener = TcpListener::bind("127.0.0.1:0").expect("bind test server");
-        let port = listener.local_addr().unwrap().port();
-        let ranges = Arc::new(Mutex::new(Vec::new()));
-        let recorded = Arc::clone(&ranges);
-        thread::spawn(move || {
-            for stream in listener.incoming().take(4) {
-                let mut stream = match stream {
-                    Ok(stream) => stream,
-                    Err(_) => break,
-                };
-                let mut reader = BufReader::new(stream.try_clone().unwrap());
-                let mut request_line = String::new();
-                if reader.read_line(&mut request_line).is_err() {
-                    continue;
-                }
-                let mut range = None;
-                loop {
-                    let mut line = String::new();
-                    if reader.read_line(&mut line).unwrap_or(0) == 0 {
-                        break;
-                    }
-                    let trimmed = line.trim_end();
-                    if trimmed.is_empty() {
-                        break;
-                    }
-                    if let Some(value) = trimmed.to_ascii_lowercase().strip_prefix("range:") {
-                        range = Some(value.trim().to_string());
-                    }
-                }
-                recorded.lock().unwrap().push(range.clone().unwrap_or_default());
-
-                let offset = if honor_range {
-                    range
-                        .as_deref()
-                        .and_then(|value| value.strip_prefix("bytes="))
-                        .and_then(|value| value.split('-').next())
-                        .and_then(|value| value.parse::<usize>().ok())
-                } else {
-                    None
-                };
-
-                let _ = match offset {
-                    Some(start) if start < body.len() => {
-                        let slice = &body[start..];
-                        let header = format!(
-                            "HTTP/1.1 206 Partial Content\r\nContent-Length: {}\r\nContent-Range: bytes {}-{}/{}\r\nConnection: close\r\n\r\n",
-                            slice.len(),
-                            start,
-                            body.len() - 1,
-                            body.len()
-                        );
-                        stream.write_all(header.as_bytes()).and_then(|_| stream.write_all(slice))
-                    }
-                    _ => {
-                        let header = format!(
-                            "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
-                            body.len()
-                        );
-                        stream.write_all(header.as_bytes()).and_then(|_| stream.write_all(&body))
-                    }
-                };
-                stream.flush().ok();
-            }
-        });
-        Server { port, ranges }
-    }
-
-    fn digest(bytes: &[u8]) -> String {
-        let mut hasher = Sha256::new();
-        hasher.update(bytes);
-        format!("{:x}", hasher.finalize())
-    }
-
-    fn temp_dir(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("koesub-download-{name}-{}", std::process::id()));
-        fs::remove_dir_all(&dir).ok();
-        fs::create_dir_all(&dir).expect("create temp dir");
-        dir
-    }
 
     #[test]
     fn downloads_verifies_and_moves_into_place() {
@@ -373,8 +276,7 @@ mod tests {
         .expect("resume should succeed");
 
         assert_eq!(fs::read(&final_path).unwrap(), body);
-        let ranges = server.ranges.lock().unwrap();
-        assert_eq!(ranges.first().map(String::as_str), Some("bytes=50000-"));
+        assert_eq!(server.first_range().as_deref(), Some("bytes=50000-"));
         fs::remove_dir_all(&dir).ok();
     }
 
