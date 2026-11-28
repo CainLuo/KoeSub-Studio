@@ -17,6 +17,7 @@ import { useSystemStore } from "@/store/systemStore";
 
 export function App() {
   const settings = useAppStore((state) => state.settings);
+  const hydrateSettings = useAppStore((state) => state.hydrate);
   const detectHardware = useSystemStore((state) => state.detect);
   const hydrateProjects = useProjectStore((state) => state.hydrate);
   const hydrateModels = useModelStore((state) => state.hydrate);
@@ -26,6 +27,12 @@ export function App() {
   useEffect(() => {
     void detectHardware();
   }, [detectHardware]);
+
+  // Settings come from the `settings` row before the first paint settles; a
+  // read failure is reported in the settings page, not swallowed.
+  useEffect(() => {
+    void hydrateSettings();
+  }, [hydrateSettings]);
 
   // Load persisted projects and cues once per launch; the store reports a
   // database that cannot be opened instead of showing invented rows.

@@ -3,17 +3,7 @@
 
 use tauri::State;
 
-use crate::db::{cues, projects, Database, DatabaseState};
-
-fn with_database<T>(
-    state: &State<'_, DatabaseState>,
-    action: impl FnOnce(&Database) -> Result<T, String>,
-) -> Result<T, String> {
-    match state.inner() {
-        DatabaseState::Ready(database) => action(database),
-        DatabaseState::Failed(reason) => Err(format!("本地数据库不可用：{reason}")),
-    }
-}
+use crate::db::{cues, projects, DatabaseState};
 
 fn read_error(error: rusqlite::Error) -> String {
     format!("读取项目数据失败：{error}")
@@ -25,7 +15,7 @@ fn write_error(error: rusqlite::Error) -> String {
 
 #[tauri::command]
 pub fn list_projects(state: State<'_, DatabaseState>) -> Result<Vec<projects::Project>, String> {
-    with_database(&state, |database| {
+    state.inner().with(|database| {
         let stored = database
             .with_connection(|conn| projects::list(conn))
             .map_err(read_error)?;
@@ -39,7 +29,7 @@ pub fn create_project(
     project: projects::Project,
     state: State<'_, DatabaseState>,
 ) -> Result<(), String> {
-    with_database(&state, |database| {
+    state.inner().with(|database| {
         database
             .with_connection(|conn| projects::insert(conn, &project))
             .map_err(write_error)?;
@@ -53,7 +43,7 @@ pub fn load_project_cues(
     project_id: String,
     state: State<'_, DatabaseState>,
 ) -> Result<Vec<cues::SubtitleCue>, String> {
-    with_database(&state, |database| {
+    state.inner().with(|database| {
         let stored = database
             .with_connection(|conn| cues::list(conn, &project_id))
             .map_err(read_error)?;
@@ -70,7 +60,7 @@ pub fn save_project_cues(
     cues: Vec<cues::SubtitleCue>,
     state: State<'_, DatabaseState>,
 ) -> Result<(), String> {
-    with_database(&state, |database| {
+    state.inner().with(|database| {
         database
             .with_connection(|conn| {
                 let transaction = conn.transaction()?;

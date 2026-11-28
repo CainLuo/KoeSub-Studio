@@ -45,6 +45,7 @@ export function SettingsPage() {
   const updateSettings = useAppStore((state) => state.updateSettings);
   const resetSettings = useAppStore((state) => state.resetSettings);
   const pushToast = useAppStore((state) => state.pushToast);
+  const settingsError = useAppStore((state) => state.settingsError);
   const models = useModelStore((state) => state.models);
   const testRuns = useModelStore((state) => state.testRuns);
   const hardware = useSystemStore((state) => state.profile);
@@ -92,6 +93,13 @@ export function SettingsPage() {
         description="外观、存储、推理资源与本地翻译模型。低频参数集中在高级设置中，不干扰日常字幕工作流。"
         actions={<Badge tone="warn">本地优先</Badge>}
       />
+
+      {settingsError && (
+        <div className="flex items-start gap-2.5 rounded-[10px] border border-warn/25 bg-warn/[0.05] px-3.5 py-2.5">
+          <Database size={13} className="mt-0.5 shrink-0 text-warn" />
+          <p className="text-[11px] leading-relaxed text-ink-2">{settingsError}</p>
+        </div>
+      )}
 
       <div className="grid grid-cols-1 items-start gap-3 lg:grid-cols-[210px_minmax(0,1fr)]">
         <Panel className="p-1.5 lg:sticky lg:top-4">

@@ -28,7 +28,7 @@
 - [x] 模型实验室支持配置、运行、取消、日志、历史、导出；运行返回 `Missing runtime dependency`，不产生指标
 - [x] 原文校对支持双模型差异、编辑、确认/忽略/无法辨认、批量确认
 - [x] 字幕编辑器支持日中编辑、拆分/合并/插入/删除、撤销/重做、导出 SRT
-- [x] 设置项持久化到 localStorage
+- [x] 设置项持久化（SQLite `settings` 表；浏览器预览用 localStorage，ADR-020）
 - [x] 未实现能力统一显示 `NOT_IMPLEMENTED`，失败语义真实
 - [x] `tsc -b` 与 `vite build` 通过
 - [x] Tauri 桌面壳可编译并启动

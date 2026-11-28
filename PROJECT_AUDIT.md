@@ -34,7 +34,7 @@
 | 设计令牌、暗/浅主题、密度、减少动画 | 真实 | `src/index.css`、`src/store/appStore.ts` |
 | HashRouter 路由、404 页 | 真实 | `src/App.tsx`、`src/app/navigation.ts` |
 | ErrorBoundary | 真实 | `src/components/system/ErrorBoundary.tsx` |
-| 设置持久化（localStorage） | 真实 | `src/store/appStore.ts`（含旧 `llmApiKey` 清理） |
+| 设置持久化 | 真实 | `src/services/settingsService.ts` + SQLite `settings` 表（ADR-020）；浏览器预览用 `localStorage`，遗留 `llmApiKey` 在读取时丢弃 |
 | 命令面板 / Toast / 侧栏 / 顶栏 | 真实 | `src/components/layout/*`、`src/components/ui/Toaster.tsx` |
 
 ### 1.2 页面

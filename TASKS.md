@@ -62,6 +62,14 @@
 - 验证：`cargo test --lib` 28 passed（下载 5 项 + `model_files` 2 项 + `model_commands` 6 项，均用本地 HTTP 服务端验证；其中 3 项通过 `MockRuntime` 命令层自动化覆盖「取消→暂停→续传→安装」「三文件变体零请求拒绝」「校验失败无残留」）；`cargo build --lib` 退出码 0；`tsc -b` / `npm run build` 退出码 0；桌面壳日志 `loaded model files from sqlite count=0`。详见 `TEST_REPORT.md` §13.5。
 - 阻塞：本机无法访问 `huggingface.co`（`curl` 同样超时），真实模型未下载，Phase 3 退出标准未达成。
 
+### 0.6 设置持久化落地（2026-11-28）
+
+- Rust：`db/settings.rs`（key/value JSON 行）+ `settings_commands.rs`（`load_settings` 无记录返回 `null`、解析失败报原因；`save_settings` 存整份快照）。`DatabaseState::with` 统一了四处数据库状态分支。
+- 前端：`src/services/settingsService.ts`（桌面 → SQLite，浏览器预览 → `localStorage`）；`appStore.hydrate()` 启动读取，改动 300 ms 合并写入，写失败在设置页顶部显示原因；窗口布局留在 `localStorage["koesub.layout"]`。
+- 决策记入 `DECISIONS.md` ADR-020；测试清单记入新建的 `TESTING.md`（A-13 / A-14 / B-01 / M-10 / M-11）。
+- 验证：`cargo test --lib` 32 passed / 1 ignored（新增 `db::settings` 2 项、`settings_commands` 2 项）；`cargo build --lib` 退出码 0；`tsc -b` / `npm run build` 退出码 0；桌面壳日志 `settings_commands: loaded settings from sqlite stored=false`，说明前端 hydrate 真实调用了命令。详见 `TEST_REPORT.md` §14。
+- 未验证（人工）：界面内改主题/密度/模型目录后重启是否保留（M-10）、浏览器预览刷新是否保留（M-11）、写失败提示的渲染。
+
 ## 1. 当前完成位置
 
 Phase 1 全部子任务已完成：
@@ -107,7 +115,7 @@ Phase 1 全部子任务已完成：
 - 模型下载器已实现（`download_model`），但**真实模型拉取未验证**：本机到 `huggingface.co` 超时；实验室推理引擎仍未实现，运行返回 `Missing runtime dependency`。
 - 设备检测只有 macOS 实机验证；Windows 探测分支编译通过但未在 Windows 运行。
 - 原生文件选择已接入（文件与目录），但未做人工点击验收：选择器在真实窗口中打开/取消需要人工确认一次。
-- 项目、字幕、模型安装记录均已写入 SQLite；设置页设置仍在 `localStorage`，测试记录仍在内存（`settings` / `test_runs` 表已建但未接入命令）。
+- 项目、字幕、模型安装记录与设置（ADR-020）均已写入 SQLite；测试记录仍在内存（`test_runs` 表已建但未接入命令，等 Phase 4 有真实引擎再写）。
 - 导出使用浏览器下载，不是原生保存对话框。
 - 无自动化测试套件（Vitest / Playwright 尚未引入）。
 - macOS 公证、Windows 代码签名、自动更新未开始。

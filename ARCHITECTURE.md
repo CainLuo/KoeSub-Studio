@@ -58,13 +58,14 @@ features  ──►  store  ──►  domain
 
 ## 4. 状态管理
 
-### `appStore`（持久化）
+### `appStore`（设置持久化）
 
 - `settings: AppSettings`、`sidebarCollapsed`
-- 通过 zustand `persist` 写入 `localStorage["koesub.app"]`
+- 设置经 `settingsService` 写入 SQLite `settings` 表（ADR-020）；浏览器预览写 `localStorage["koesub.settings"]`
+- `sidebarCollapsed` 是本机 UI 状态，存 `localStorage["koesub.layout"]`
 - `toasts`、`commandPaletteOpen` 不持久化
-- 已删除 API Key / Base URL；旧快照中的 `llmApiKey` 在合并与 rehydrate 时清除（ADR-014）
-- `updateSettings` 合并补丁；`resetSettings` 恢复 `defaultSettings`
+- 已删除 API Key / Base URL；`settingsService` 读取时只接受当前 `AppSettings` 认识的键，`llmApiKey` 等遗留字段直接丢弃
+- `updateSettings` 合并补丁并 300 ms 合并写入；`resetSettings` 恢复 `defaultSettings`；写失败在设置页顶部显示原因
 
 ### `projectStore`（SQLite 持久化 + 内存编辑层）
 

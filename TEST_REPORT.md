@@ -437,3 +437,29 @@ cargo test --lib --ignored network -> FAILED: Unable to connect ... connection t
 - 界面内点击「下载 / 取消 / 删除」的真实链路：需要人工在桌面窗口操作（不做合成输入）。
 - 下载队列、限速、分片并发（本 Phase 未实现）。
 - Windows / Linux 上的取消与续传；磁盘不足分支（逻辑存在，未构造）。
+
+## 14. 设置持久化（2026-11-28）
+
+### 14.1 检查
+
+| 检查项 | 命令 | 结果 |
+| --- | --- | --- |
+| Rust 单元测试 | `cargo test --lib` | 通过，32 passed / 1 ignored |
+| 设置存储 | `db::settings::tests` | 2 passed：同一 key 覆盖写、未知 key 返回 `None` |
+| 设置命令 | `settings_commands::tests` | 2 passed：JSON 经真实命令往返一致；无记录时返回 `null` 而非默认值 |
+| Rust 库构建 | `cargo build --lib` | 退出码 0 |
+| TypeScript | `npx tsc -b` | 退出码 0 |
+| 前端构建 | `npm run build` | 退出码 0，`index-BngCLRUq.js` 473.93 kB（gzip 143.03 kB） |
+| 桌面壳 | `npm run tauri:dev` | 日志 `settings_commands: loaded settings from sqlite stored=false`（StrictMode 下成对），说明前端 hydrate 真实调用了命令；没有记录时界面保持默认值 |
+
+### 14.2 行为
+
+- 桌面端设置写入 `~/Library/Application Support/studio.koesub.app/koesub.sqlite3` 的 `settings` 表（`app_settings` 行，JSON）。
+- 浏览器预览写 `localStorage["koesub.settings"]`；旧键 `koesub.app` 启动时删除且不再读取。
+- 改动 300 ms 合并写入；失败（数据库不可用、序列化失败）在设置页顶部显示原因，并说明改动只在本次运行有效。
+- 窗口布局（侧边栏折叠）改存 `localStorage["koesub.layout"]`。
+
+### 14.3 未验证
+
+- 界面内修改主题/密度/模型目录后重启是否保留、写失败提示的渲染：需人工（`TESTING.md` M-10 / M-11）。本轮不做合成输入。
+- Windows / Linux 的数据库路径与权限未验证。

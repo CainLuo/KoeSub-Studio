@@ -8,6 +8,7 @@
 pub mod cues;
 pub mod model_files;
 pub mod projects;
+pub mod settings;
 
 use std::path::Path;
 use std::sync::Mutex;
@@ -33,6 +34,17 @@ const MIGRATIONS: &[Migration] = &[Migration {
 pub enum DatabaseState {
     Ready(Database),
     Failed(String),
+}
+
+impl DatabaseState {
+    /// Runs `action` against the live database, or reports the real reason it is
+    /// missing. Commands share this so none of them can pretend a write landed.
+    pub fn with<T>(&self, action: impl FnOnce(&Database) -> Result<T, String>) -> Result<T, String> {
+        match self {
+            Self::Ready(database) => action(database),
+            Self::Failed(reason) => Err(format!("本地数据库不可用：{reason}")),
+        }
+    }
 }
 
 pub struct Database {

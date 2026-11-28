@@ -13,6 +13,21 @@ use std::time::Duration;
 
 use sha2::{Digest, Sha256};
 
+/// A window-less Tauri app carrying the state the commands read: an in-memory
+/// SQLite database and an empty download registry. Test-only.
+#[macro_export]
+macro_rules! mock_app {
+    () => {
+        tauri::test::mock_builder()
+            .manage($crate::model_commands::DownloadRegistry::default())
+            .manage($crate::db::DatabaseState::Ready(
+                $crate::db::Database::open_in_memory().expect("in-memory database"),
+            ))
+            .build(tauri::test::mock_context(tauri::test::noop_assets()))
+            .expect("mock app")
+    };
+}
+
 pub struct Server {
     port: u16,
     /// The `Range` header of each request, in arrival order (empty when absent).

@@ -145,6 +145,19 @@
 - **影响**：新建项目必须在桌面应用中完成；Phase 11 的「另存为」需要另行申请 `dialog:allow-save` 与 fs 权限，不能复用本 ADR 的开放范围。
 - **替代方案（未采用）**：HTML `<input type="file">`（WebView 只给 `File` 对象，拿不到可持久化的绝对路径，且无法做原生目录选择）；`tauri-plugin-fs` + 手写路径输入（既不合规也不诚实）。
 
+## ADR-020：设置存 SQLite 的 `settings` 表，不再用 zustand `persist`
+
+- **背景**：Phase 1 把设置写进 `localStorage["koesub.app"]`；Phase 2 建了 `settings` 表却一直没用（`TASKS.md` §3 列为限制）。清浏览器数据或换机器就丢配置，旧快照里还可能残留已删除的 `llmApiKey`。
+- **决策**：
+  1. 桌面端：`load_settings` / `save_settings` 把整份 UI 快照作为一个 JSON 值存在 `settings` 表的 `app_settings` 行；key/value 表可按 key 扩展，不需要新迁移。
+  2. Rust 不镜像 `AppSettings` 的形状：新增一个设置只改前端，不动 SQL 与 Rust。
+  3. 浏览器预览没有数据库，`settingsService` 用 `localStorage["koesub.settings"]`：真实存储，但不是应用数据目录，界面不声称「已存到数据库」。
+  4. 读取时只保留当前 `AppSettings` 认识的键（`knownSettings`），旧构建的字段与 `llmApiKey` 自然被丢弃，不再需要写回清理逻辑。
+  5. 窗口布局（侧边栏折叠）属于本机 UI 状态，留在 `localStorage["koesub.layout"]`，不占设置行。
+  6. 改动 300 ms 合并写入；写失败在设置页顶部显示原因，并说明「只在本次运行有效」，不假装已保存。
+- **影响**：设置首次真正落库；升级后旧 `koesub.app` 快照被删除且不再读取（浏览器预览的旧设置因此回到默认一次）。`test_runs` 仍未接入命令（等 Phase 4 有真实引擎）。
+- **替代方案（未采用）**：继续用 `localStorage`（与「本地优先、数据在应用目录」冲突）；每个设置一列（每次新增都要迁移）；把设置塞进 `projects` 表（概念混淆）。
+
 ## ADR-019：模型下载用 `ureq` + `sha2`，`.part` 校验通过后才原子落盘
 
 - **背景**：模型中心此前只有元数据，下载按钮是 `NOT_IMPLEMENTED`；规格要求应用自己下载模型、校验完整性并支持断点续传（ADR-014）。

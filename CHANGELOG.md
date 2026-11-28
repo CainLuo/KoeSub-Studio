@@ -2,6 +2,20 @@
 
 所有重要变更记录在此。格式参考 Keep a Changelog，版本遵循语义化版本。
 
+## [Unreleased] — 2026-11-28（设置持久化）
+
+### 新增
+
+- `src-tauri/src/settings_commands.rs` + `db/settings.rs`：`load_settings` / `save_settings` 把设置快照作为 JSON 写入 `settings` 表的 `app_settings` 行；没有记录时返回 `null`，不拿默认值冒充已保存。
+- `src/services/settingsService.ts`：桌面端读写入数据库，浏览器预览用 `localStorage["koesub.settings"]`；读取时只保留当前 `AppSettings` 认识的键。
+- `TESTING.md`：全项目测试清单，区分自动化（A）、待补自动化（B）与需人工验收（M），并把「怎么测、期望看到什么」写成可执行步骤。
+
+### 变更
+
+- `appStore` 不再用 zustand `persist` 写 `localStorage["koesub.app"]`：启动 `hydrate()` 读设置，改动 300 ms 合并写入；写失败在设置页顶部显示原因。窗口布局改存 `localStorage["koesub.layout"]`。
+- 旧快照里清理 `llmApiKey` 的补丁式逻辑删除：`knownSettings` 只接受当前存在的键，遗留字段根本进不了 UI。
+- 四处重复的 `DatabaseState` 匹配合并为 `DatabaseState::with`（`db/mod.rs`），`project_commands` 删掉本地副本。
+
 ## [Unreleased] — 2026-11-28（Phase 3 模型下载器）
 
 ### 新增

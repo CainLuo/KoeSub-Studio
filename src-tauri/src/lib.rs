@@ -7,6 +7,7 @@ mod hardware;
 mod media;
 mod model_commands;
 mod project_commands;
+mod settings_commands;
 
 /// Loopback HTTP server and fixtures used only by the test suites.
 #[cfg(test)]
@@ -114,6 +115,8 @@ pub fn run() {
             project_commands::create_project,
             project_commands::load_project_cues,
             project_commands::save_project_cues,
+            settings_commands::load_settings,
+            settings_commands::save_settings,
             media::inspect_media_path,
             model_commands::download_model,
             model_commands::cancel_download,

@@ -97,9 +97,14 @@ EditorPage
 
 ```text
 SettingsPage → updateSettings(patch)
-  → appStore.set
-    → zustand persist 写入 localStorage["koesub.app"]
-      → 刷新后恢复 settings
+  → appStore.set（界面立即生效）
+    → 300 ms 合并 → settingsService.saveSettings
+      → 桌面：invoke("save_settings") → settings 表 app_settings 行
+      → 浏览器预览：localStorage["koesub.settings"]
+App.tsx 启动 → appStore.hydrate()
+  → invoke("load_settings")
+    → null 表示从未保存，保持默认值（不当作「用户选择了默认值」）
+    → 读取/解析失败：设置页顶部显示原因，不假装已保存
 App.tsx 监听 settings
   → documentElement.dataset.theme / density
   → --motion-scale

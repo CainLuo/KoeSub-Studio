@@ -1,8 +1,8 @@
 import { create } from "zustand";
-import { persist } from "zustand/middleware";
 import type { AppSettings } from "@/domain/types";
 import { defaultSettings } from "@/domain/defaultSettings";
 import type { Tone } from "@/domain/labels";
+import { loadSettings, saveSettings, settingsStorage } from "@/services/settingsService";
 
 export interface Toast {
   id: string;
@@ -13,9 +13,13 @@ export interface Toast {
 
 interface AppState {
   settings: AppSettings;
+  /** Set only when reading or writing the stored settings failed. */
+  settingsError: string | null;
   commandPaletteOpen: boolean;
   sidebarCollapsed: boolean;
   toasts: Toast[];
+  /** Loads the saved settings once per launch. */
+  hydrate: () => Promise<void>;
   updateSettings: (patch: Partial<AppSettings>) => void;
   resetSettings: () => void;
   setCommandPaletteOpen: (open: boolean) => void;
@@ -24,71 +28,109 @@ interface AppState {
   dismissToast: (id: string) => void;
 }
 
+/** Window layout is UI state, not a setting: it stays local to this machine. */
+const LAYOUT_KEY = "koesub.layout";
+/** Settings lived here before the `settings` table was wired up. */
+const LEGACY_SETTINGS_KEY = "koesub.app";
+
+function describeError(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+function readSidebarCollapsed(): boolean {
+  try {
+    const raw = window.localStorage.getItem(LAYOUT_KEY);
+    if (!raw) return false;
+    const parsed: unknown = JSON.parse(raw);
+    return (parsed as { sidebarCollapsed?: unknown }).sidebarCollapsed === true;
+  } catch (error) {
+    console.warn("无法读取窗口布局，已使用默认展开。", error);
+    return false;
+  }
+}
+
+let layoutTimer: ReturnType<typeof setTimeout> | null = null;
+
+function persistLayout(sidebarCollapsed: boolean): void {
+  if (layoutTimer) clearTimeout(layoutTimer);
+  layoutTimer = setTimeout(() => {
+    layoutTimer = null;
+    try {
+      window.localStorage.setItem(LAYOUT_KEY, JSON.stringify({ sidebarCollapsed }));
+    } catch (error) {
+      // A layout that cannot be saved is cosmetic; the session still works.
+      console.warn("无法保存窗口布局。", error);
+    }
+  }, 200);
+}
+
+let settingsTimer: ReturnType<typeof setTimeout> | null = null;
+
+/** Coalesces a burst of changes into one write, and surfaces a write failure. */
+function scheduleSettingsSave(settings: AppSettings): void {
+  if (settingsTimer) clearTimeout(settingsTimer);
+  settingsTimer = setTimeout(() => {
+    settingsTimer = null;
+    void saveSettings(settings).then(
+      () => useAppStore.setState({ settingsError: null }),
+      (error: unknown) => {
+        const where = settingsStorage() === "database" ? "本地数据库" : "浏览器存储";
+        useAppStore.setState({
+          settingsError: `设置没有写入${where}：${describeError(error)}。界面上的改动只在本次运行有效。`,
+        });
+      },
+    );
+  }, 300);
+}
+
 let toastSequence = 0;
 
-export const useAppStore = create<AppState>()(
-  persist(
-    (set) => ({
-      settings: defaultSettings,
-      commandPaletteOpen: false,
-      sidebarCollapsed: false,
-      toasts: [],
-      updateSettings: (patch) =>
-        set((state) => ({ settings: { ...state.settings, ...patch } })),
-      resetSettings: () => set({ settings: defaultSettings }),
-      setCommandPaletteOpen: (open) => set({ commandPaletteOpen: open }),
-      toggleSidebar: () => set((state) => ({ sidebarCollapsed: !state.sidebarCollapsed })),
-      pushToast: (toast) => {
-        toastSequence += 1;
-        const id = `toast-${toastSequence}`;
-        set((state) => ({ toasts: [...state.toasts, { ...toast, id }] }));
-        return id;
-      },
-      dismissToast: (id) =>
-        set((state) => ({ toasts: state.toasts.filter((toast) => toast.id !== id) })),
-    }),
-    {
-      name: "koesub.app",
-      // Toasts and transient panels must not survive a reload.
-      partialize: (state) => ({
-        settings: state.settings,
-        sidebarCollapsed: state.sidebarCollapsed,
-      }),
-      // Older builds stored `llmApiKey` (and other removed fields). Merge only
-      // the known settings so stale secrets never reach the UI.
-      merge: (persisted, current) => {
-        const saved = persisted as
-          | { settings?: Partial<AppSettings> & { llmApiKey?: unknown }; sidebarCollapsed?: boolean }
-          | undefined;
-        const savedSettings = { ...saved?.settings };
-        delete savedSettings.llmApiKey;
-        return {
-          ...current,
-          sidebarCollapsed: saved?.sidebarCollapsed ?? current.sidebarCollapsed,
-          settings: { ...current.settings, ...savedSettings },
-        };
-      },
-      // Rewrite the persisted snapshot once so a key stored by an older build
-      // does not linger in localStorage.
+export const useAppStore = create<AppState>()((set, get) => ({
+  settings: defaultSettings,
+  settingsError: null,
+  commandPaletteOpen: false,
+  sidebarCollapsed: readSidebarCollapsed(),
+  toasts: [],
 
-      onRehydrateStorage: () => () => {
-        const raw = localStorage.getItem("koesub.app");
-        if (!raw) return;
-        try {
-          const parsed: unknown = JSON.parse(raw);
-          const snapshot = parsed as {
-            state?: { settings?: { llmApiKey?: unknown } };
-          };
-          const savedSettings = snapshot.state?.settings;
-          if (typeof savedSettings?.llmApiKey === "string" && savedSettings.llmApiKey !== "") {
-            delete savedSettings.llmApiKey;
-            localStorage.setItem("koesub.app", JSON.stringify(snapshot));
-          }
-        } catch (error) {
-          // A corrupt snapshot falls back to defaults; log without touching it.
-          console.warn("无法解析已保存的设置，已回退到默认值。", error);
-        }
-      },
-    },
-  ),
-);
+  hydrate: async () => {
+    // The old snapshot may still carry a removed API key; it is not read again.
+    window.localStorage.removeItem(LEGACY_SETTINGS_KEY);
+    try {
+      const saved = await loadSettings();
+      set((state) => ({ settings: { ...state.settings, ...saved }, settingsError: null }));
+    } catch (error) {
+      set({
+        settingsError: `读取已保存的设置失败：${describeError(error)}。当前显示默认值。`,
+      });
+    }
+  },
+
+  updateSettings: (patch) => {
+    set((state) => ({ settings: { ...state.settings, ...patch } }));
+    scheduleSettingsSave(get().settings);
+  },
+
+  resetSettings: () => {
+    set({ settings: defaultSettings });
+    scheduleSettingsSave(get().settings);
+  },
+
+  setCommandPaletteOpen: (open) => set({ commandPaletteOpen: open }),
+
+  toggleSidebar: () =>
+    set((state) => {
+      const sidebarCollapsed = !state.sidebarCollapsed;
+      persistLayout(sidebarCollapsed);
+      return { sidebarCollapsed };
+    }),
+
+  pushToast: (toast) => {
+    toastSequence += 1;
+    const id = `toast-${toastSequence}`;
+    set((state) => ({ toasts: [...state.toasts, { ...toast, id }] }));
+    return id;
+  },
+
+  dismissToast: (id) =>
+    set((state) => ({ toasts: state.toasts.filter((toast) => toast.id !== id) })),
+}));

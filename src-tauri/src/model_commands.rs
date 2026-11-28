@@ -420,16 +420,13 @@ pub fn cancel_download(
 pub fn list_model_files(
     state: State<'_, DatabaseState>,
 ) -> Result<Vec<model_files::InstalledModelFile>, String> {
-    match state.inner() {
-        DatabaseState::Ready(database) => {
-            let files = database
-                .with_connection(|conn| model_files::list(conn))
-                .map_err(|error| format!("读取模型文件记录失败：{error}"))?;
-            tracing::info!(count = files.len(), "loaded model files from sqlite");
-            Ok(files)
-        }
-        DatabaseState::Failed(reason) => Err(format!("本地数据库不可用：{reason}")),
-    }
+    state.inner().with(|database| {
+        let files = database
+            .with_connection(|conn| model_files::list(conn))
+            .map_err(|error| format!("读取模型文件记录失败：{error}"))?;
+        tracing::info!(count = files.len(), "loaded model files from sqlite");
+        Ok(files)
+    })
 }
 
 /// Deletes the variant's files and its install records. Shared runtimes are not
@@ -443,25 +440,23 @@ pub fn remove_model_files(
     state: State<'_, DatabaseState>,
 ) -> Result<usize, String> {
     let directory = resolve_directory(&app, &directory)?;
-    let database = match state.inner() {
-        DatabaseState::Ready(database) => database,
-        DatabaseState::Failed(reason) => return Err(format!("本地数据库不可用：{reason}")),
-    };
-    let files = database
-        .with_connection(|conn| model_files::list_for_variant(conn, &model_id, &variant_id))
-        .map_err(|error| format!("读取模型文件记录失败：{error}"))?;
-    for file in &files {
-        let path = directory.join(&file.file_name);
-        match std::fs::remove_file(&path) {
-            Ok(()) => {}
-            // A file the user already deleted must not block the cleanup.
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-            Err(error) => return Err(format!("无法删除 {}：{error}", path.display())),
+    let removed = state.inner().with(|database| {
+        let files = database
+            .with_connection(|conn| model_files::list_for_variant(conn, &model_id, &variant_id))
+            .map_err(|error| format!("读取模型文件记录失败：{error}"))?;
+        for file in &files {
+            let path = directory.join(&file.file_name);
+            match std::fs::remove_file(&path) {
+                Ok(()) => {}
+                // A file the user already deleted must not block the cleanup.
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                Err(error) => return Err(format!("无法删除 {}：{error}", path.display())),
+            }
         }
-    }
-    let removed = database
-        .with_connection(|conn| model_files::delete_for_variant(conn, &model_id, &variant_id))
-        .map_err(|error| format!("删除模型文件记录失败：{error}"))?;
+        database
+            .with_connection(|conn| model_files::delete_for_variant(conn, &model_id, &variant_id))
+            .map_err(|error| format!("删除模型文件记录失败：{error}"))
+    })?;
     tracing::info!(%model_id, %variant_id, removed, "model files removed");
     Ok(removed)
 }
@@ -469,24 +464,9 @@ pub fn remove_model_files(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::db::Database;
     use crate::test_support::{digest, serve, serve_paced, temp_dir};
     use std::time::Duration;
     use tauri::Manager;
-
-    /// A window-less app carrying the state the commands read, so the tests
-    /// below drive `download_model` itself instead of only its helpers.
-    macro_rules! mock_app {
-        () => {
-            tauri::test::mock_builder()
-                .manage(DownloadRegistry::default())
-                .manage(DatabaseState::Ready(
-                    Database::open_in_memory().expect("in-memory database"),
-                ))
-                .build(tauri::test::mock_context(tauri::test::noop_assets()))
-                .expect("mock app")
-        };
-    }
 
     fn installed_rows<R: tauri::Runtime>(app: &tauri::App<R>) -> usize {
         match app.state::<DatabaseState>().inner() {
@@ -568,7 +548,7 @@ mod tests {
         // in the middle of a genuinely running download with time to spare.
         let server = serve_paced(body.clone(), true, 16 * 1024, Duration::from_millis(25));
         let dir = temp_dir("command-cancel");
-        let app = mock_app!();
+        let app = crate::mock_app!();
         let request = request(&dir, server.url(), &["model.bin"], body.len() as u64, &sha256);
         let part = dir.join("model.bin.part");
         let installed = dir.join("model.bin");
@@ -638,7 +618,7 @@ mod tests {
         let sha256 = digest(&body);
         let server = serve(body.clone(), true);
         let dir = temp_dir("command-multi-file");
-        let app = mock_app!();
+        let app = crate::mock_app!();
         let request = request(
             &dir,
             server.url(),
@@ -677,7 +657,7 @@ mod tests {
         let body = vec![3u8; 8192];
         let server = serve(body.clone(), true);
         let dir = temp_dir("command-checksum");
-        let app = mock_app!();
+        let app = crate::mock_app!();
         let request = request(
             &dir,
             server.url(),

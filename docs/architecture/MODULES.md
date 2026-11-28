@@ -63,6 +63,7 @@ features ─► store ─► domain
 | `labService.ts` | 实验室引擎占位：只记录已知事实并抛出 `EngineUnavailableError` | 不得生成 `TestRun` 或任何指标 |
 | `systemService.ts` | 调用 `get_hardware_profile` 并映射契约；浏览器内抛 `HardwareProbeUnavailableError`；另导出 WebView 报告的逻辑核心数 | 不得填写型号、内存、GPU 或加速后端；未报告字段保持 `null` |
 | `projectService.ts` | 项目与字幕的 SQLite 命令桥：`list_projects`、`create_project`、`load_project_cues`、`save_project_cues` | 浏览器内抛 `PersistenceUnavailableError`，不假装已保存 |
+| `settingsService.ts` | 设置快照的持久化：桌面走 `load_settings` / `save_settings`，浏览器预览走 `localStorage` | 只保留当前 `AppSettings` 认识的键；空快照返回空对象，不拿默认值冒充已保存（ADR-020） |
 | `modelService.ts` | 模型命令桥：`download_model`、`cancel_download`、`list_model_files`、`remove_model_files` 与 `model-download-progress` 事件 | 浏览器内抛 `ModelServiceUnavailableError`；进度只来自后端事件，不推算 |
 | `dialogService.ts` | 原生文件/目录选择：`pickMediaFile`（视频/音频过滤）、`pickDirectory`、`canPickFiles` | 只返回路径，不读取或复制文件；取消返回 `null`，浏览器内抛 `FilePickerUnavailableError`；权限仅 `dialog:allow-open`（ADR-018） |
 | `mediaService.ts` | 调用 `inspect_media_path` 校验路径存在且为文件 | 浏览器内抛 `MediaProbeUnavailableError`；`exists` / `isFile` 直接来自 `fs::metadata`，不推测 |
