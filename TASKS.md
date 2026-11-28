@@ -58,7 +58,7 @@
 - 命令：`download_model`、`cancel_download`（保留 `.part`，即暂停）、`list_model_files`、`remove_model_files`；`DownloadRegistry` 阻止同一变体并发下载；磁盘预留 512 MB 预检；文件名禁止 `/`、`\`、`..`。
 - 前端：`src/services/modelService.ts` 桥接与 `model-download-progress` 事件；`modelStore.hydrate()` 从 `model_files` 读取安装状态，`downloads` 保存真实字节进度；卡片与详情显示进度、校验中、取消、重试、失败原因。
 - 决策与替代方案记入 `DECISIONS.md` ADR-019。
-- 取消语义修正：`download_model` 以 `DownloadFailure { kind, message }`（`cancelled` / `failed` / `rejected`）拒绝；取消保留 `.part` 与最后字节数，界面显示「已暂停 · 可继续」，只有真错误才显示失败。多文件变体（`files.len() > 1`）在传输前拒绝，不再出现只下第一个文件就标成已安装。
+- 取消语义修正：`download_model` 以 `DownloadFailure { kind, message }`（`cancelled` / `failed`）拒绝；取消保留 `.part`、进度按磁盘长度上报，界面显示「已暂停 · 可继续」，只有真错误才显示失败。多文件变体（`files.len() > 1`）在传输前拒绝，不再出现只下第一个文件就标成已安装。
 - 验证：`cargo test --lib` 25 passed（下载 5 项 + `model_files` 2 项 + `model_commands` 3 项，均用本地 HTTP 服务端验证）；`tsc -b` / `npm run build` 退出码 0；桌面壳日志 `loaded model files from sqlite count=0`。详见 `TEST_REPORT.md` §13。
 - 阻塞：本机无法访问 `huggingface.co`（`curl` 同样超时），真实模型未下载，Phase 3 退出标准未达成。
 

@@ -171,10 +171,9 @@ export const useModelStore = create<ModelState>()((set, get) => ({
               variantId,
               downloaded: 0,
               total: variant.sizeBytes,
-              state: "downloading" as const,
             }),
             // A cancel keeps `.part`, so the variant is paused and resumable.
-            state: cancelled ? ("cancelled" as const) : ("failed" as const),
+            state: cancelled ? "cancelled" : "failed",
           },
         },
       }));

@@ -84,8 +84,6 @@ pub enum DownloadFailureKind {
     Cancelled,
     /// A real error: network, disk, checksum or install record.
     Failed,
-    /// The request was refused before any byte was transferred.
-    Rejected,
 }
 
 /// Typed rejection so the UI can tell a pause from a failure. A plain string
@@ -98,13 +96,6 @@ pub struct DownloadFailure {
 }
 
 impl DownloadFailure {
-    fn rejected(message: String) -> Self {
-        Self {
-            kind: DownloadFailureKind::Rejected,
-            message,
-        }
-    }
-
     fn failed(message: String) -> Self {
         Self {
             kind: DownloadFailureKind::Failed,
@@ -163,14 +154,12 @@ fn validate_file_name(name: &str) -> Result<(), String> {
 /// writing an install record would claim a variant is ready when it is not.
 fn single_file_name(files: &[String]) -> Result<&str, DownloadFailure> {
     match files {
-        [] => Err(DownloadFailure::rejected(
-            "缺少模型文件名。".to_string(),
-        )),
+        [] => Err(DownloadFailure::failed("缺少模型文件名。".to_string())),
         [single] => {
-            validate_file_name(single).map_err(DownloadFailure::rejected)?;
+            validate_file_name(single).map_err(DownloadFailure::failed)?;
             Ok(single)
         }
-        rest => Err(DownloadFailure::rejected(format!(
+        rest => Err(DownloadFailure::failed(format!(
             "这个变体包含 {} 个文件，下载器目前只支持单文件变体，因此没有下载任何文件。",
             rest.len()
         ))),
@@ -268,12 +257,11 @@ pub async fn download_model(
     let file_name = single_file_name(&request.files)?.to_string();
     let sha256 = request.sha256.trim().to_string();
     if sha256.is_empty() {
-        return Err(DownloadFailure::rejected(
+        return Err(DownloadFailure::failed(
             "这个变体没有可核对的 SHA-256，下载保持禁用。".to_string(),
         ));
     }
-    let directory =
-        resolve_directory(&app, &request.directory).map_err(DownloadFailure::rejected)?;
+    let directory = resolve_directory(&app, &request.directory).map_err(DownloadFailure::failed)?;
     std::fs::create_dir_all(&directory).map_err(|error| {
         DownloadFailure::failed(format!("无法创建模型目录 {}：{error}", directory.display()))
     })?;
@@ -281,7 +269,7 @@ pub async fn download_model(
 
     let cancel = registry
         .register(&request.model_id, &request.variant_id)
-        .map_err(DownloadFailure::rejected)?;
+        .map_err(DownloadFailure::failed)?;
     let part = directory.join(format!("{file_name}.part"));
     let final_path = directory.join(&file_name);
 
@@ -292,35 +280,28 @@ pub async fn download_model(
     let task_part = part.clone();
     let task_final = final_path.clone();
 
-    // The last reported byte counts survive a pause, so cancelling does not
-    // reset the progress bar to zero.
-    let (result, last_downloaded, last_total) = tauri::async_runtime::spawn_blocking(move || {
+    let result = tauri::async_runtime::spawn_blocking(move || {
         let model_id = task_request.model_id.clone();
         let variant_id = task_request.variant_id.clone();
-        let mut last = (0u64, task_request.size_bytes);
-        let outcome = {
-            let mut emit = |phase: DownloadPhase, downloaded: u64, total: u64| {
-                last = (downloaded, total);
-                let state = match phase {
-                    DownloadPhase::Downloading => "downloading",
-                    DownloadPhase::Verifying => "verifying",
-                };
-                let _ = task_app.emit(
-                    PROGRESS_EVENT,
-                    progress_payload(&model_id, &variant_id, downloaded, total, state),
-                );
+        let mut emit = |phase: DownloadPhase, downloaded: u64, total: u64| {
+            let state = match phase {
+                DownloadPhase::Downloading => "downloading",
+                DownloadPhase::Verifying => "verifying",
             };
-            downloads::download_to_file(
-                &task_request.url,
-                &task_sha,
-                task_request.size_bytes,
-                &task_part,
-                &task_final,
-                &task_cancel,
-                &mut emit,
-            )
+            let _ = task_app.emit(
+                PROGRESS_EVENT,
+                progress_payload(&model_id, &variant_id, downloaded, total, state),
+            );
         };
-        (outcome, last.0, last.1)
+        downloads::download_to_file(
+            &task_request.url,
+            &task_sha,
+            task_request.size_bytes,
+            &task_part,
+            &task_final,
+            &task_cancel,
+            &mut emit,
+        )
     })
     .await
     .map_err(|error| DownloadFailure::failed(format!("下载任务异常终止：{error}")))?;
@@ -331,34 +312,35 @@ pub async fn download_model(
         Ok(actual) => actual,
         Err(error) => {
             let failure = DownloadFailure::from_error(&error);
-            let state = match failure.kind {
-                DownloadFailureKind::Cancelled => "cancelled",
-                _ => "failed",
-            };
+            let paused = matches!(failure.kind, DownloadFailureKind::Cancelled);
+            // What a resume keeps is what is already on disk.
+            let downloaded = std::fs::metadata(&part)
+                .map(|meta| meta.len())
+                .unwrap_or(0);
             let _ = app.emit(
                 PROGRESS_EVENT,
                 progress_payload(
                     &request.model_id,
                     &request.variant_id,
-                    last_downloaded,
-                    last_total,
-                    state,
+                    downloaded,
+                    request.size_bytes,
+                    if paused { "cancelled" } else { "failed" },
                 ),
             );
-            match failure.kind {
-                DownloadFailureKind::Cancelled => tracing::info!(
+            if paused {
+                tracing::info!(
                     model_id = %request.model_id,
                     variant_id = %request.variant_id,
-                    downloaded = last_downloaded,
-                    total = last_total,
+                    downloaded,
                     "model download paused by user"
-                ),
-                _ => tracing::warn!(
+                );
+            } else {
+                tracing::warn!(
                     model_id = %request.model_id,
                     variant_id = %request.variant_id,
                     reason = %failure.message,
                     "model download failed"
-                ),
+                );
             }
             return Err(failure);
         }
@@ -511,7 +493,7 @@ mod tests {
             "tokenizer.json".to_string(),
         ];
         let error = single_file_name(&several).expect_err("a multi-file variant must be refused");
-        assert!(matches!(error.kind, DownloadFailureKind::Rejected));
+        assert!(matches!(error.kind, DownloadFailureKind::Failed));
         assert!(
             error.message.contains("3 个文件"),
             "the message must say how many files: {}",

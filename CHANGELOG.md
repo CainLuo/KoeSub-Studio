@@ -15,7 +15,7 @@
 
 ### 变更
 
-- 取消不再算失败：`download_model` 以 `DownloadFailure { kind, message }` 拒绝（`cancelled` / `failed` / `rejected`），`cancel_download` 保留 `.part` 与最后上报的字节数；卡片与详情把取消显示为「已暂停 · 可继续」并提供「继续下载」，只有真错误才显示「上次下载失败」。
+- 取消不再算失败：`download_model` 以 `DownloadFailure { kind, message }` 拒绝（`cancelled` / `failed`），`cancel_download` 保留 `.part` 并按磁盘上实际字节数上报进度；卡片与详情把取消显示为「已暂停 · 可继续」并提供「继续下载」，只有真错误才显示「上次下载失败」。
 - 多文件变体在命令层拒绝：`DownloadRequest.fileName` 改为 `files: string[]`，`files.len() > 1` 时在传输前直接报错，不再只下第一个文件就写安装记录。
 - 模型中心横幅、模型卡片与版本详情改为显示真实下载状态（进度、校验中、取消、重试、失败原因）；`installed` 只来自 `model_files` 行。
 - `ModelVariant` 移除 `downloadState` / `downloadProgress`，进度统一放在 store 的 `downloads`，避免两份状态漂移。

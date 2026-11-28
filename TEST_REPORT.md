@@ -412,8 +412,8 @@ cargo test --lib --ignored network -> FAILED: Unable to connect ... connection t
 | TypeScript | `npx tsc -b` | 退出码 0 |
 | 前端构建 | `npm run build` | 退出码 0，`index-DLXmvWx9.js` 474.62 kB（gzip 143.49 kB） |
 
-- 取消路径：`DownloadError::Cancelled` → `DownloadFailure { kind: "cancelled" }`，事件里带最后上报的 `downloaded` / `total`（此前固定发 0，进度会被清零）；前端 `modelStore` 据此把状态设为 `cancelled` 且不抛错误、不弹失败 toast，卡片与详情显示「已暂停 · 可继续」而不是「上次下载失败」。
-- 多文件变体：`DownloadRequest.fileName` 改为 `files: string[]`；0 个文件 → 「缺少模型文件名。」，≥2 个 → 「这个变体包含 N 个文件，下载器目前只支持单文件变体，因此没有下载任何文件。」，两者都是 `kind: "rejected"`，传输前返回，不产生 `.part`，不写 `model_files`。
+- 取消路径：`DownloadError::Cancelled` → `DownloadFailure { kind: "cancelled" }`，事件里的 `downloaded` 取 `.part` 的实际长度（此前固定发 0，进度会被清零）；前端 `modelStore` 据此把状态设为 `cancelled` 且不抛错误、不弹失败 toast，卡片与详情显示「已暂停 · 可继续」而不是「上次下载失败」。
+- 多文件变体：`DownloadRequest.fileName` 改为 `files: string[]`；0 个文件 → 「缺少模型文件名。」，≥2 个 → 「这个变体包含 N 个文件，下载器目前只支持单文件变体，因此没有下载任何文件。」，两者都是 `kind: "failed"`，传输前返回，不产生 `.part`，不写 `model_files`。
 - 单元测试覆盖：单文件返回文件名；空列表被拒绝；三文件变体被拒绝且错误信息包含文件数；路径注入与大小格式化原有 2 项仍通过。
 - **未验证**：界面内实际点击「取消」后的暂停文案与「继续下载」按钮未由自动化驱动（不做合成输入）；续传行为仍由 `downloads::tests::resumes_from_the_partial_file` 覆盖。
 

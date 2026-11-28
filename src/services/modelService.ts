@@ -49,7 +49,7 @@ export const DOWNLOAD_PROGRESS_EVENT = "model-download-progress";
  */
 export class ModelServiceUnavailableError extends Error {}
 
-export type DownloadFailureKind = "cancelled" | "failed" | "rejected";
+export type DownloadFailureKind = "cancelled" | "failed";
 
 /**
  * Mirrors `DownloadFailure` in `src-tauri/src/model_commands.rs`. `cancelled` is
@@ -70,18 +70,20 @@ export function isDownloadCancelled(error: unknown): boolean {
   return error instanceof ModelDownloadError && error.kind === "cancelled";
 }
 
-/** Accepts only the typed payload the command rejects with. */
-function asDownloadFailure(error: unknown): ModelDownloadError | null {
-  if (typeof error !== "object" || error === null) return null;
-  const payload = error as { kind?: unknown; message?: unknown };
-  const kind =
-    payload.kind === "cancelled" || payload.kind === "failed" || payload.kind === "rejected"
-      ? payload.kind
-      : null;
-  if (!kind) return null;
+/** Turns the command's typed rejection into one error type; anything else keeps its message. */
+function toDownloadError(error: unknown): ModelDownloadError {
+  if (typeof error === "object" && error !== null) {
+    const payload = error as { kind?: unknown; message?: unknown };
+    if (payload.kind === "cancelled" || payload.kind === "failed") {
+      return new ModelDownloadError(
+        payload.kind,
+        typeof payload.message === "string" ? payload.message : "下载失败。",
+      );
+    }
+  }
   return new ModelDownloadError(
-    kind,
-    typeof payload.message === "string" ? payload.message : "下载失败。",
+    "failed",
+    error instanceof Error ? error.message : String(error),
   );
 }
 
@@ -114,13 +116,7 @@ export async function downloadModel(request: ModelDownloadRequest): Promise<void
   try {
     await invoke("download_model", { request });
   } catch (error) {
-    throw (
-      asDownloadFailure(error) ??
-      new ModelDownloadError(
-        "failed",
-        error instanceof Error ? error.message : String(error),
-      )
-    );
+    throw toDownloadError(error);
   }
 }
 

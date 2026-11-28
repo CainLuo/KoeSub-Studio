@@ -157,7 +157,7 @@
   6. 安装状态以 `model_files` 行为准（`installed_at` / `verified_at` 由 SQL 生成）；删除变体同时删文件与行。推理运行时不在模型目录内，因此不会被误删。
   7. 取消 = 保留 `.part` 的暂停，下次 `download_model` 接着下。不另设 pause/resume 命令，避免两条状态机。
   8. 进度用 `model-download-progress` 事件（每 256 KiB 一次），前端 store 不做定时器推算。
-  9. 取消与失败必须可区分：`download_model` 拒绝 `DownloadFailure { kind: cancelled | failed | rejected, message }`，前端按 `kind` 显示「已暂停 · 可续传」（`.part` 与最后字节数保留）或「下载失败」。不用错误文案匹配来判断，也不把取消当成失败。
+  9. 取消与失败必须可区分：`download_model` 拒绝 `DownloadFailure { kind: cancelled | failed, message }`，前端按 `kind` 显示「已暂停 · 可续传」（`.part` 保留，进度按磁盘长度上报）或「下载失败」。不用错误文案匹配来判断，也不把取消当成失败。
   10. 只安装单文件变体：`DownloadRequest.files` 为完整文件列表，`len() != 1` 在传输前拒绝，避免只下第一个文件就写入 `model_files` 行。
 - **影响**：下载需要真实网络；本机到 `huggingface.co` 超时，实际拉取未验证（见 `TEST_REPORT.md` §13）。下载队列、限速、分片并发未实现。
 - **替代方案（未采用）**：`reqwest`（async + tokio，功能过剩）；`tauri-plugin-http`（大文件流经前端，内存与可靠性更差）；shell 调 `curl`（跨平台与错误处理不可控）。
