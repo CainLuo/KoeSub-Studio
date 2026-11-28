@@ -2,9 +2,20 @@ import { create } from "zustand";
 import type { BackgroundJob, CueEditEntry, CueStatus, Project, SubtitleCue } from "@/domain/types";
 import { demoCues, demoFixturesEnabled, demoJobs, demoProjects } from "@/fixtures";
 import { clamp } from "@/lib/format";
+import {
+  createProjectRecord,
+  loadProjectCues,
+  listProjects,
+  PersistenceUnavailableError,
+  saveProjectCues,
+} from "@/services/projectService";
 
 const HISTORY_LIMIT = 50;
 const EDIT_LOG_LIMIT = 120;
+/** Coalesces keystroke-level edits into one whole-list write. */
+const SAVE_DELAY_MS = 300;
+
+export type PersistenceStatus = "loading" | "ready" | "unavailable" | "error";
 
 interface ProjectState {
   projects: Project[];
@@ -15,6 +26,11 @@ interface ProjectState {
   past: SubtitleCue[][];
   future: SubtitleCue[][];
   cueEditLog: CueEditEntry[];
+  /** Whether projects and cues are actually backed by SQLite in this runtime. */
+  persistence: PersistenceStatus;
+  persistenceError: string | null;
+  cuesLoading: boolean;
+  hydrate: () => Promise<void>;
   setActiveProject: (projectId: string) => void;
   setActiveCue: (cueId: string) => void;
   updateCue: (cueId: string, patch: Partial<SubtitleCue>) => void;
@@ -98,6 +114,105 @@ function makeEditEntry(
   };
 }
 
+function describeError(error: unknown): string {
+  if (error instanceof Error) return error.message;
+  return String(error);
+}
+
+function statusFromError(error: unknown): PersistenceStatus {
+  return error instanceof PersistenceUnavailableError ? "unavailable" : "error";
+}
+
+// --- Persistence plumbing -------------------------------------------------
+// Cue mutations stay synchronous for the editor; a debounced whole-list write
+// follows. The snapshot is taken at schedule time so switching projects cannot
+// write one project's cues into another.
+
+let saveTimer: ReturnType<typeof setTimeout> | null = null;
+let pendingSave: { projectId: string; cues: SubtitleCue[] } | null = null;
+let saveSequence = 0;
+let loadSequence = 0;
+/** Set while hydration replaces cues, which is a read, not an edit. */
+let suppressPersist = false;
+
+function schedulePersist(projectId: string, cues: SubtitleCue[]): void {
+  if (demoFixturesEnabled || suppressPersist || !projectId) return;
+  if (useProjectStore.getState().persistence !== "ready") return;
+  pendingSave = { projectId, cues };
+  if (saveTimer !== null) clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => {
+    void flushPendingSave();
+  }, SAVE_DELAY_MS);
+}
+
+async function flushPendingSave(): Promise<void> {
+  if (saveTimer !== null) {
+    clearTimeout(saveTimer);
+    saveTimer = null;
+  }
+  const snapshot = pendingSave;
+  pendingSave = null;
+  if (!snapshot) return;
+
+  const sequence = ++saveSequence;
+  try {
+    await saveProjectCues(snapshot.projectId, snapshot.cues);
+    // A newer save owns the counts; do not report stale totals.
+    if (sequence !== saveSequence) return;
+    const reviewCount = snapshot.cues.filter((cue) => cue.status === "needs_review").length;
+    useProjectStore.setState((state) => ({
+      persistence: "ready",
+      persistenceError: null,
+      projects: state.projects.map((project) =>
+        project.id === snapshot.projectId
+          ? {
+              ...project,
+              cueCount: snapshot.cues.length,
+              reviewCount,
+              updatedAt: new Date().toISOString(),
+            }
+          : project,
+      ),
+    }));
+  } catch (error) {
+    useProjectStore.setState({
+      persistence: statusFromError(error),
+      persistenceError: describeError(error),
+    });
+  }
+}
+
+async function loadCuesIntoState(projectId: string): Promise<boolean> {
+  const sequence = ++loadSequence;
+  useProjectStore.setState({ cuesLoading: true });
+  try {
+    const cues = await loadProjectCues(projectId);
+    if (sequence !== loadSequence) return false;
+    suppressPersist = true;
+    try {
+      useProjectStore.setState({
+        cues,
+        activeCueId: cues.find((cue) => cue.status === "needs_review")?.id ?? cues[0]?.id ?? "",
+        past: [],
+        future: [],
+        cueEditLog: [],
+        cuesLoading: false,
+      });
+    } finally {
+      suppressPersist = false;
+    }
+    return true;
+  } catch (error) {
+    if (sequence !== loadSequence) return false;
+    useProjectStore.setState({
+      cuesLoading: false,
+      persistence: statusFromError(error),
+      persistenceError: describeError(error),
+    });
+    return false;
+  }
+}
+
 export const useProjectStore = create<ProjectState>()((set, get) => ({
   // Real state starts empty; demo rows exist only under VITE_DEMO_FIXTURES.
   projects: demoFixturesEnabled ? demoProjects : [],
@@ -108,16 +223,60 @@ export const useProjectStore = create<ProjectState>()((set, get) => ({
   past: [],
   future: [],
   cueEditLog: [],
+  persistence: demoFixturesEnabled ? "ready" : "loading",
+  persistenceError: null,
+  cuesLoading: false,
 
-  setActiveProject: (projectId) =>
-    set((state) => {
-      const project = state.projects.find((item) => item.id === projectId);
-      const nextCueId = state.cues.find((cue) => cue.status === "needs_review")?.id ?? state.cues[0]?.id ?? "";
-      return {
-        activeProjectId: project ? project.id : state.activeProjectId,
-        activeCueId: nextCueId,
-      };
-    }),
+  hydrate: async () => {
+    // Fixtures are a deliberate design-review mode and never touch the database.
+    if (demoFixturesEnabled) {
+      set({ persistence: "ready" });
+      return;
+    }
+    set({ persistence: "loading", persistenceError: null });
+    try {
+      const projects = await listProjects();
+      const activeProjectId = projects[0]?.id ?? "";
+      set({ projects, activeProjectId, activeCueId: "" });
+      if (activeProjectId && !(await loadCuesIntoState(activeProjectId))) return;
+      set({ persistence: "ready", persistenceError: null });
+    } catch (error) {
+      set({
+        persistence: statusFromError(error),
+        persistenceError: describeError(error),
+      });
+    }
+  },
+
+  setActiveProject: (projectId) => {
+    const state = get();
+    const project = state.projects.find((item) => item.id === projectId);
+    if (!project || project.id === state.activeProjectId) return;
+
+    if (demoFixturesEnabled) {
+      const cues = project.id === "p-002" ? demoCues : [];
+      set({
+        activeProjectId: project.id,
+        cues,
+        activeCueId: cues.find((cue) => cue.status === "needs_review")?.id ?? cues[0]?.id ?? "",
+      });
+      return;
+    }
+
+    // Save the project being left before its cues leave memory.
+    void flushPendingSave();
+    set({
+      activeProjectId: project.id,
+      cues: [],
+      activeCueId: "",
+      past: [],
+      future: [],
+      cueEditLog: [],
+    });
+    void loadCuesIntoState(project.id).then((loaded) => {
+      if (loaded) set({ persistence: "ready", persistenceError: null });
+    });
+  },
 
   setActiveCue: (cueId) => set({ activeCueId: cueId }),
 
@@ -278,6 +437,7 @@ export const useProjectStore = create<ProjectState>()((set, get) => ({
   addProject: (input) => {
     const state = get();
     const id = makeId("project");
+    const now = new Date().toISOString();
     const project: Project = {
       id,
       title: input.title,
@@ -289,15 +449,24 @@ export const useProjectStore = create<ProjectState>()((set, get) => ({
       progress: 0,
       cueCount: 0,
       reviewCount: 0,
-      updatedAt: new Date().toISOString(),
-      createdAt: new Date().toISOString(),
+      updatedAt: now,
+      createdAt: now,
       thumbnailHue: Math.floor(Math.random() * 360),
       asrModels: [],
       audioTracks: [],
     };
-    // Do not switch the active project: cues belong to the demo fixture only,
-    // so switching would display unrelated subtitles.
+    // Do not switch the active project here: the modal closes and the list
+    // shows the new row, while the current subtitles stay in view.
     set({ projects: [project, ...state.projects] });
+
+    if (!demoFixturesEnabled) {
+      void createProjectRecord(project).catch((error) => {
+        set({
+          persistence: statusFromError(error),
+          persistenceError: describeError(error),
+        });
+      });
+    }
     return id;
   },
 
@@ -324,6 +493,12 @@ export const useProjectStore = create<ProjectState>()((set, get) => ({
       ),
     })),
 }));
+
+// Every cue change — text edit, split, merge, undo — funnels into one write.
+useProjectStore.subscribe((state, previous) => {
+  if (state.cues === previous.cues) return;
+  schedulePersist(state.activeProjectId, state.cues);
+});
 
 /** Review progress for the active sample project. */
 export function selectReviewSummary(cues: SubtitleCue[]) {

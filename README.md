@@ -87,7 +87,7 @@ docs/               产品规格、架构与阶段记录
 
 ## 6. 已知限制（Phase 1）
 
-- 项目与字幕保存在内存中，刷新页面后重置；尚未接入 SQLite。
+- 项目与字幕保存在 SQLite（`app_data_dir()/koesub.sqlite3`，WAL），重启后保留；模型安装状态与测试记录仍只在内存。
 - 模型目录只有元数据：没有下载器，没有安装状态，没有磁盘文件；所有变体为 `not_tested`。
 - 模型实验室、硬件检测、文件选择器均未实现，界面显示 `NOT_IMPLEMENTED`。
 - 不提供远程 LLM / API Key；翻译模型固定为本地 GGUF，但 llama.cpp 运行时尚未接入（ADR-014）。

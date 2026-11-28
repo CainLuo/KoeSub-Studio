@@ -11,17 +11,25 @@ import { EditorPage } from "@/features/editor/EditorPage";
 import { SettingsPage } from "@/features/settings/SettingsPage";
 import { NotFoundPage } from "@/features/system/NotFoundPage";
 import { useAppStore } from "@/store/appStore";
+import { useProjectStore } from "@/store/projectStore";
 import { useSystemStore } from "@/store/systemStore";
 
 export function App() {
   const settings = useAppStore((state) => state.settings);
   const detectHardware = useSystemStore((state) => state.detect);
+  const hydrateProjects = useProjectStore((state) => state.hydrate);
 
   // Probe once per launch; the store reports why detection is unavailable
   // instead of falling back to a cached or invented profile.
   useEffect(() => {
     void detectHardware();
   }, [detectHardware]);
+
+  // Load persisted projects and cues once per launch; the store reports a
+  // database that cannot be opened instead of showing invented rows.
+  useEffect(() => {
+    void hydrateProjects();
+  }, [hydrateProjects]);
 
   useEffect(() => {
     const root = document.documentElement;

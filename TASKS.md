@@ -1,8 +1,8 @@
 # TASKS
 
-> 更新时间：2026-11-27
-> 当前阶段：**Phase 2 — 设备检测与持久化（设备检测已完成，SQLite 未开始）**
-> 阶段状态：**IN_PROGRESS**（Phase 1 UI 仍待人工验收；设备检测已 macOS 实机验证）
+> 更新时间：2026-11-28
+> 当前阶段：**Phase 2 — 设备检测与持久化（设备检测 + SQLite 已完成，原生文件选择未开始）**
+> 阶段状态：**IN_PROGRESS**（Phase 1 UI 仍待人工验收；设备检测与持久化已 macOS 实机验证）
 
 ## 0. 最新结论（2026-11-27 合规审查）
 
@@ -31,6 +31,15 @@
 - 前端：`systemService` 映射契约，`systemStore` 管理 `idle/detecting/detected/unavailable/failed`，启动自动探测一次，工作台与设置页可重新检测。
 - 浏览器预览不可探测：显示「无法检测」与原因，`profile` 保持 `null`，不回退任何推测值。
 - 验证：`cargo test --lib` 4 passed；`tsc -b` / `npm run build` 退出码 0；`npm run tauri:dev` 日志确认前端真实调用了该命令。详见 `TEST_REPORT.md` §10。
+
+### 0.3 SQLite 持久化落地（2026-11-28，Phase 2 第二项）
+
+- `src-tauri/src/db/`：`rusqlite` 0.40.2（`bundled`）+ 版本化迁移（`schema_migrations`）；v1 建 `projects` / `cues` / `settings` / `test_runs` / `model_files` 五表。数据库位于 `app_data_dir()/koesub.sqlite3`，WAL + `synchronous = NORMAL`。
+- 命令：`list_projects`、`create_project`、`load_project_cues`、`save_project_cues`（字幕整表替换与 `cue_count` / `review_count` 同事务）。
+- 前端：`src/services/projectService.ts` 桥接；`projectStore.hydrate()` 启动加载，字幕编辑 300 ms 合并写入；`persistence` 区分 `loading / ready / unavailable / error`，项目页显示真实原因。
+- 迁移设计、JSON 列与迁移规则记入 `DECISIONS.md` ADR-017。
+- 验证：`cargo test --lib` 11 passed（含迁移幂等、级联删除、项目/字幕往返）；`tsc -b` / `npm run build` 退出码 0。详见 `TEST_REPORT.md` §11。
+- 未接入：`settings` / `test_runs` / `model_files` 已建表，命令留到 Phase 3–4。
 
 ## 1. 当前完成位置
 
@@ -76,8 +85,8 @@ Phase 1 全部子任务已完成：
 - 真实 ASR、VAD、对齐、翻译均未实现（按计划属于 Phase 4–9）。
 - 模型下载器、实验室推理引擎均未实现，界面显示 `NOT_IMPLEMENTED`。
 - 设备检测只有 macOS 实机验证；Windows 探测分支编译通过但未在 Windows 运行。
-- SQLite 持久化与原生文件选择未开始（Phase 2 剩余部分）。
-- 项目、字幕、模型安装状态仅存于内存，刷新即重置。
+- 原生文件选择（`tauri-plugin-dialog`）未开始（Phase 2 剩余部分）。
+- 项目与字幕已写入 SQLite；模型安装状态、设置页设置、测试记录仍只在内存 / `localStorage`（`settings` / `test_runs` / `model_files` 表已建但未接入命令）。
 - 导出使用浏览器下载，不是原生保存对话框。
 - 无自动化测试套件（Vitest / Playwright 尚未引入）。
 - macOS 公证、Windows 代码签名、自动更新未开始。
@@ -100,9 +109,8 @@ Phase 1 全部子任务已完成：
    - 选择随包分发或首次运行下载的 llama.cpp 运行时；
    - 用真实 Qwen3-4B 生成一条字幕的中文译文，记录耗时与内存；
    - 运行时缺失时返回 `Missing runtime dependency`，不回退远程。
-3. **Phase 2 剩余：SQLite 持久化 + 原生文件选择**（设备检测已完成，见 §0.2）。
-4. 把项目/字幕持久化设计写入 `DECISIONS.md`（SQLite schema）。
-5. 清理剩余未验证的模型来源：没有可核对 SHA-256 的条目必须标记「来源待验证」并禁止下载。
+3. **Phase 2 剩余：原生文件选择**：接入 `tauri-plugin-dialog`，在 `capabilities/default.json` 显式授予权限（ADR-012），替换 `NewProjectModal` 的手动输入路径。
+4. 清理剩余未验证的模型来源：没有可核对 SHA-256 的条目必须标记「来源待验证」并禁止下载。
 
 ## 6. 禁止事项提醒
 

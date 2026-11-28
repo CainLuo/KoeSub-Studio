@@ -275,4 +275,54 @@ INFO koesub_studio_lib: hardware profile detected os=Some("macOS") os_version=So
 - 浏览器预览（`npm run dev`）没有 Tauri IPC：状态「无法检测」，文案「浏览器预览无法读取系统信息…」，`profile` 保持 `null`。
 - macOS `system_profiler` 结构变化：`parse_profiler_json` 返回 `None` 字段而不是猜测；单元测试 `unknown_schema_yields_no_guesses` 覆盖。
 - Windows GPU 探测（PowerShell CIM）仅编译通过，**未在 Windows 实机验证**。
-- 未做：重启后项目/字幕保留（SQLite 未实现）。
+- 重启后项目/字幕保留：见 §11（SQLite 已实现）。
+
+## 11. Phase 2 — SQLite 持久化（2026-11-28）
+
+### 11.1 检查
+
+| 检查项 | 命令 | 结果 |
+| --- | --- | --- |
+| Rust 单元测试 | `cargo test --lib` | 通过，11 passed（迁移幂等、级联删除、项目/字幕往返、硬件 4 项） |
+| TypeScript | `npx tsc -b` | 退出码 0 |
+| 前端构建 | `npm run build` | 退出码 0，`index-CAAB4AhE.js` 465.95 kB（gzip 140.66 kB） |
+| 桌面壳实机 | `npm run tauri:dev` | 数据库创建成功，启动时真实调用 `list_projects` |
+| 浏览器预览 | `#/projects` | 显示「本地数据库未连接」与原因，空状态不被填充，控制台无错误 |
+
+### 11.2 真实数据库（macOS 实机）
+
+启动日志：
+
+```text
+INFO koesub_studio_lib: local database ready path=/Users/cainluo/Library/Application Support/studio.koesub.app/koesub.sqlite3
+INFO koesub_studio_lib::project_commands: loaded projects from sqlite count=0
+```
+
+对同一文件执行 `sqlite3`：
+
+```text
+cues  model_files  projects  schema_migrations  settings  test_runs
+1|2026-11-28T02:01:47.846Z    -- schema_migrations 行
+wal                          -- PRAGMA journal_mode
+```
+
+### 11.3 重启后读取（真实进程）
+
+1. 临时用 `sqlite3` 向真实库插入 1 个项目（`tmp-verify-1`）与 2 条字幕，重启应用（`cargo watch` 重建）：
+
+```text
+INFO koesub_studio_lib::project_commands: loaded projects from sqlite count=1
+INFO koesub_studio_lib::project_commands: loaded cues from sqlite project_id=tmp-verify-1 cues=2
+```
+
+2. 删除临时行（`PRAGMA foreign_keys = ON`）后再重启：`count=0`，`SELECT COUNT(*)` 为 `0|0`，字幕随 `ON DELETE CASCADE` 一并删除。
+
+**验证边界**：界面内「新建项目 → 编辑字幕 → 重启」的点击链路未由自动化执行（不对桌面窗口做合成输入）。写入路径覆盖：`projects::insert` / `cues::replace_all` / `update_cue_counts` 的单元测试与该事务代码；读取路径已在真实桌面进程中验证。需要人工点击一次新建与编辑后重启确认。
+
+### 11.4 失败与回退
+
+- 浏览器预览没有 Tauri IPC：`persistence` 为 `unavailable`，项目页显示「本地数据库未连接」与「浏览器预览不写入本地数据库…」，不写入也不填示例数据。
+- 数据库打不开或迁移失败：`DatabaseState::Failed`，命令返回「本地数据库不可用：…」，界面显示原因；项目列表保持空。
+- 写入失败（磁盘满、约束错误等）：`persistence` 为 `error`，显示后端返回的错误原文，界面不清空为「已保存」。
+- schema 版本高于本程序：拒绝打开并提示升级应用（已实现，未在测试中构造该场景）。
+- 未覆盖：Windows / Linux 实机数据库读写；大列表（>1000 条字幕）写入耗时。

@@ -4,8 +4,8 @@
 
 | Phase | 内容 | 状态 | 说明 |
 | --- | --- | --- | --- |
-| 1 | 完整 UI + 交互 + 真实空状态 | `NEEDS_REVIEW` | 2026-11-27 已完成 P0 数据诚实纠偏（Mock 隔离、无假下载/假硬件）；仍缺 SQLite 与真实能力，见 `PROJECT_AUDIT.md` |
-| 2 | 真实设备检测 + SQLite 持久化 + 原生文件选择 | `IN_PROGRESS` | 设备检测已完成并实机验证（`get_hardware_profile`，2026-11-27）；SQLite 与原生文件选择未开始 |
+| 1 | 完整 UI + 交互 + 真实空状态 | `NEEDS_REVIEW` | 2026-11-27 已完成 P0 数据诚实纠偏（Mock 隔离、无假下载/假硬件）；仍缺真实推理能力，见 `PROJECT_AUDIT.md` |
+| 2 | 真实设备检测 + SQLite 持久化 + 原生文件选择 | `IN_PROGRESS` | 设备检测已完成并实机验证（2026-11-27）；SQLite 持久化已完成（`src-tauri/src/db/`，ADR-017，2026-11-28）；原生文件选择未开始 |
 | 3 | 模型管理器后端（下载、SHA256、断点续传、卸载） | `NOT_STARTED` | 复用现有 Model Center UI |
 | 4 | 模型测试中心后端（真实兼容性/推理测试） | `NOT_STARTED` | 保留现有失败语义 |
 | 5 | 音频流水线（FFmpeg/FFprobe、音轨选择、VAD） | `NOT_STARTED` | ffmpeg 尚未安装 |

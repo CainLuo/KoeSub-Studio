@@ -225,7 +225,7 @@ FFmpeg/FFprobe、VAD、ASR、对齐、本地 llama.cpp 翻译、真实播放器�
 ### P2 — Phase 2 真实能力（按 ADR-014 与 TASKS 既定顺序）
 
 1. `get_hardware_profile`：`sysinfo` + 平台 GPU 探测，返回 `dataSource: "detected"`。**2026-11-27 已完成**（`src-tauri/src/hardware.rs`，验证见 `TEST_REPORT.md` §10）。
-2. SQLite：schema（projects / cues / asr_runs / test_runs / settings）、迁移、`projectStore` 持久化替换。
+2. SQLite：schema（projects / cues / settings / test_runs / model_files）、迁移、`projectStore` 持久化替换。**2026-11-28 已完成**（`src-tauri/src/db/`，ADR-017，验证见 `TEST_REPORT.md` §11）；`settings` / `test_runs` / `model_files` 表已建、命令待 Phase 3–4。
 3. 模型下载器：`download_model` / `cancel_download`，流式写 `.part`、Range 续传、SHA-256 校验失败删除临时文件、真实进度事件。
 4. llama.cpp 运行时纵切：一条字幕的真实翻译，缺失时返回 `Missing runtime dependency`。
 5. 引擎 Adapter trait 与结构化 `EngineError`，先落地 `whisper.cpp`。

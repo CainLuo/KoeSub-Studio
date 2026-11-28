@@ -41,10 +41,12 @@ features ─► store ─► domain
 - Toast 由 `pushToast` 生成自增 ID；`Toaster` 渲染并自动消失。
 
 ### `projectStore`
+- 启动 `hydrate()` 读取 SQLite 项目与字幕；`persistence` 为 `loading / ready / unavailable / error`，`persistenceError` 保存真实失败原因（ADR-017）。
 - 选择器 `selectReviewSummary` 统计确认/待校对/无法辨认。
 - 历史：`withHistory` 统一压栈；`HISTORY_LIMIT = 50`。
 - 编辑日志：`EDIT_LOG_LIMIT = 120`。
 - 所有结构性编辑调用 `reorder` 重排 `order`。
+- 订阅器检测 `cues` 引用变化，300 ms 合并后调用 `saveProjectCues`；快照在排队时捕获，切换项目不会串写。
 - `addProject` 不切换 activeProject（ADR-006）。
 
 ### `modelStore`
@@ -59,6 +61,7 @@ features ─► store ─► domain
 | --- | --- | --- |
 | `labService.ts` | 实验室引擎占位：只记录已知事实并抛出 `EngineUnavailableError` | 不得生成 `TestRun` 或任何指标 |
 | `systemService.ts` | 调用 `get_hardware_profile` 并映射契约；浏览器内抛 `HardwareProbeUnavailableError`；另导出 WebView 报告的逻辑核心数 | 不得填写型号、内存、GPU 或加速后端；未报告字段保持 `null` |
+| `projectService.ts` | 项目与字幕的 SQLite 命令桥：`list_projects`、`create_project`、`load_project_cues`、`save_project_cues` | 浏览器内抛 `PersistenceUnavailableError`，不假装已保存 |
 | `desktopBridge.ts` | 检测 Tauri 环境并调用 `get_build_info` | 浏览器返回 `null`，不伪造 |
 
 `labService` 接收 `AbortSignal`，当前实现没有异步等待，取消会抛 `LabCancelledError`。

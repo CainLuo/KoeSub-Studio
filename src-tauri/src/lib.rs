@@ -1,6 +1,9 @@
 use serde::Serialize;
+use tauri::Manager;
 
+mod db;
 mod hardware;
+mod project_commands;
 
 /// Compile-time build facts exposed to the UI.
 ///
@@ -66,9 +69,39 @@ pub fn run() {
     );
 
     tauri::Builder::default()
+        .setup(|app| {
+            // The database is opened once per launch. A failure is recorded and
+            // surfaced to the UI instead of blocking startup or faking writes.
+            let state = match app.path().app_data_dir() {
+                Ok(directory) => {
+                    let path = directory.join("koesub.sqlite3");
+                    match db::Database::open(&path) {
+                        Ok(database) => {
+                            tracing::info!(path = %path.display(), "local database ready");
+                            db::DatabaseState::Ready(database)
+                        }
+                        Err(reason) => {
+                            tracing::error!(%reason, "local database unavailable");
+                            db::DatabaseState::Failed(reason)
+                        }
+                    }
+                }
+                Err(error) => {
+                    let reason = format!("无法定位应用数据目录：{error}");
+                    tracing::error!(%reason, "local database unavailable");
+                    db::DatabaseState::Failed(reason)
+                }
+            };
+            app.manage(state);
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             get_build_info,
-            get_hardware_profile
+            get_hardware_profile,
+            project_commands::list_projects,
+            project_commands::create_project,
+            project_commands::load_project_cues,
+            project_commands::save_project_cues
         ])
         .run(tauri::generate_context!())
         .expect("error while running the KoeSub Studio shell");

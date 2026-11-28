@@ -5,15 +5,17 @@
 ```text
 ┌──────────────────────────────────────────────────────────────┐
 │ Tauri 2 desktop shell (Rust)                                 │
-│  ├─ get_build_info  ← 唯一已实现的真实命令                     │
-│  └─ 后续：设备检测 / 模型下载 / FFmpeg / ASR sidecar           │
+│  ├─ get_build_info / get_hardware_profile                     │
+│  ├─ list_projects / create_project / load|save_project_cues    │
+│  ├─ db/  SQLite（WAL + 版本化迁移）                             │
+│  └─ 后续：模型下载 / FFmpeg / ASR sidecar                      │
 │                                                              │
 │ WebView (React 19 + TypeScript + Vite)                       │
 │  ├─ components/   设计系统、布局、领域徽章                     │
 │  ├─ features/     7 个页面 + 播放器 / 实验室子模块              │
 │  ├─ store/        zustand：app / project / model              │
 │  ├─ domain/       类型、标签、字幕质量、SRT                    │
-│  ├─ services/     labService、systemService、desktopBridge    │
+│  ├─ services/     labService、systemService、projectService   │
 │  ├─ data/         模型目录（全部未实测）                        │
 │  └─ fixtures/     示例数据，默认不加载                          │
 └──────────────────────────────────────────────────────────────┘
@@ -49,7 +51,7 @@ features  ──►  store  ──►  domain
 | `src/data/` | 模型目录（元数据，全部 `not_tested`） |
 | `src/fixtures/` | 示例项目/字幕/任务/测试历史，默认不加载（`VITE_DEMO_FIXTURES`） |
 | `src/store/` | 四个 zustand store，见下节 |
-| `src/services/` | `labService`（引擎未实现占位）、`systemService`（`get_hardware_profile` 调用与错误类型）、`desktopBridge`（Tauri 运行时判定） |
+| `src/services/` | `labService`（引擎未实现占位）、`systemService`（`get_hardware_profile` 调用与错误类型）、`projectService`（项目/字幕 SQLite 命令桥）、`desktopBridge`（Tauri 运行时判定） |
 | `src/features/` | 页面及其私有子组件 |
 | `src/lib/` | `cn`、时间/字节格式化、JSON/文本下载 |
 | `src-tauri/` | Tauri 配置、Rust 入口、能力声明、图标 |
@@ -64,13 +66,14 @@ features  ──►  store  ──►  domain
 - 已删除 API Key / Base URL；旧快照中的 `llmApiKey` 在合并与 rehydrate 时清除（ADR-014）
 - `updateSettings` 合并补丁；`resetSettings` 恢复 `defaultSettings`
 
-### `projectStore`（内存）
+### `projectStore`（SQLite 持久化 + 内存编辑层）
 
-- 默认为空数组：没有项目、后台任务与字幕
-- 仅在 `VITE_DEMO_FIXTURES=true` 时加载示例项目/任务/字幕（`activeProjectId` 为 `p-002`）
-- 字幕编辑维护 `past` / `future` 快照（上限 50）与 `cueEditLog`（上限 120）
+- 启动时 `hydrate()`：`list_projects` → 首个项目 → `load_project_cues`；数据库打不开时 `persistence` 为 `unavailable` / `error`，项目页显示原因，不回退示例数据
+- 字幕编辑仍先改内存（`past` / `future` 快照上限 50、`cueEditLog` 上限 120），300 ms 后把整份字幕写入 `save_project_cues`；后端在同一事务刷新 `cue_count` / `review_count`
+- 切换项目先落盘当前项目，再读取目标项目的字幕；`cuesLoading` 期间列表为空而不是旧数据
+- 新建项目通过 `create_project` 真实写入，`addProject` 仍不切换 activeProject
+- 仅在 `VITE_DEMO_FIXTURES=true` 时加载示例项目/任务/字幕且完全不读写数据库（`activeProjectId` 为 `p-002`）
 - 拆分/合并/插入/删除都会重排 `order`
-- `addProject` 只新增项目，**不会切换 activeProject**，避免新项目误显示样片字幕
 
 ### `modelStore`（内存）
 

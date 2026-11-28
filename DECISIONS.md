@@ -36,12 +36,14 @@
 - **背景**：状态分为设置、项目/字幕、模型三域，规模中等。
 - **决策**：使用 zustand。`appStore` 使用 `persist`，仅持久化设置与侧边栏；`projectStore` / `modelStore` 保持内存态。
 - **影响**：无 Provider 嵌套，页面按字段订阅；Phase 2 接入 SQLite 时替换 store 的持久化实现，不改 UI。
+- **后续（ADR-017）**：`projectStore` 已改为 SQLite 持久化（内存仍负责编辑与撤销），`modelStore` 保持内存态直到 Phase 4。
 
 ## ADR-006：样片字幕只属于 `p-002`
 
 - **背景**：Mock 项目列表有 5 个项目，但只准备了一套 15 条字幕。
 - **决策**：`activeProjectId` 默认为 `p-002`，只有该项目显示字幕；Review / Editor 对其他项目显示明确的空状态，并提供「打开样片项目」。`addProject` 不切换 activeProject。
 - **影响**：避免新项目显示不属于它的字幕，保持数据语义诚实。Phase 2 每个项目将拥有独立字幕集。
+- **后续（ADR-017）**：`cues` 表按 `project_id` 归属，切换项目会加载该项目自己的字幕；新建项目仍不自动切换，避免打断当前编辑。
 
 ## ADR-007：字幕编辑以「快照历史」实现撤销
 
@@ -113,3 +115,18 @@
   4. 探测状态放在 `systemStore` 且不持久化：缓存的档案会脱离它描述的机器。
 - **影响**：新增依赖 `sysinfo` 与系统命令调用；`get_hardware_profile` 契约由 `src-tauri/src/hardware.rs` 与 `DesktopHardwareProfile` 双向镜像，字段变更需同步两处。
 - **替代方案（未采用）**：`wgpu` 枚举适配器（跨平台但编译体积大）；`metal` crate（只覆盖 macOS）。
+
+## ADR-017：SQLite 持久化使用 `rusqlite`，迁移按版本号顺序应用
+
+- **背景**：规格第 15 章要求用 SQLite 保存项目、视频引用、音轨、ASR 结果、校对、时间戳、翻译、模型配置、任务状态与质量报告，并支持断点恢复；Phase 1 结束时这些状态只在内存里，刷新即丢失。
+- **决策**：
+  1. 依赖 `rusqlite` 0.40.2，启用 `bundled`（SQLite 自带编译，MIT / Public Domain）：三平台不依赖系统 SQLite 版本。代价是首次编译更慢、二进制更大。
+  2. 数据库位于 `app_data_dir()/koesub.sqlite3`，开启 WAL 与 `synchronous = NORMAL`，读写不互相阻塞。
+  3. 迁移文件为 `src-tauri/src/db/migrations/NNN_*.sql`，经 `schema_migrations(version, applied_at)` 记录；启动时只应用未记录的版本，每步在事务内完成。**已发布的迁移不得修改，只能追加新文件。**
+  4. v1 建五张表：`projects`、`cues`、`settings`、`test_runs`、`model_files`。结构化列表（`audio_tracks`、`asr_candidates`、`issues`、`metrics`、`logs`）以 JSON 文本整列存储：它们总是整体读写，拆表只增加 join。
+  5. 字幕按项目整体替换（`save_project_cues`），同一事务内刷新 `cue_count` / `review_count`；`cues.project_id` 带 `ON DELETE CASCADE`。
+  6. `model_files.sha256` 允许 `NULL`（未校验就是 `NULL`，下载保持禁用）；`test_runs.data_source` 由 `CHECK` 限制为 `mock` / `engine`，Mock 结果永远不会被写成实测。
+  7. 前端 `src/services/projectService.ts` 只做 `invoke` 桥接；`projectStore` 启动 `hydrate()`，字幕变更 300 ms 合并成一次写入，写失败与浏览器预览分别报 `persistence: "error"` / `"unavailable"`，界面显示真实原因，绝不清空成「已保存」。撤销/重做仍是内存快照（ADR-007），刷新后只保留已落库内容。
+  8. `VITE_DEMO_FIXTURES=true` 的设计走查模式完全不读写数据库。
+- **影响**：重启后项目与字幕保留；`settings` / `test_runs` / `model_files` 已建表但命令留到 Phase 3–4 接入；schema 变更必须新增迁移文件并提升 `SCHEMA_VERSION`；Rust 与 TS 两侧结构体/接口需同步修改。
+- **替代方案（未采用）**：`tauri-plugin-sql`（仍要手写 SQL，且多一层插件权限与异步封装）；JSON 文件存储（无事务与索引，并发写风险高）。

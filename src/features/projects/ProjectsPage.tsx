@@ -13,7 +13,7 @@ import {
 import type { Project, ProjectStatus } from "@/domain/types";
 import { pipelineStageLabels } from "@/domain/labels";
 import { formatClock, formatRelative } from "@/lib/format";
-import { useProjectStore } from "@/store/projectStore";
+import { useProjectStore, type PersistenceStatus } from "@/store/projectStore";
 import { SectionHeading } from "@/components/ui/Panel";
 import { Panel } from "@/components/ui/Panel";
 import { Button } from "@/components/ui/Button";
@@ -30,6 +30,13 @@ type SortKey = "updated" | "name" | "progress";
 type ViewMode = "grid" | "list";
 
 const filterOrder: StatusFilter[] = ["all", "in_progress", "needs_review", "completed", "paused", "failed"];
+const persistenceLabels: Record<PersistenceStatus, string> = {
+  loading: "正在读取本地数据库…",
+  ready: "本地数据库已连接",
+  unavailable: "本地数据库未连接",
+  error: "本地数据库写入失败",
+};
+
 const filterLabels: Record<StatusFilter, string> = {
   all: "全部",
   in_progress: "处理中",
@@ -95,6 +102,8 @@ export function ProjectsPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const projects = useProjectStore((state) => state.projects);
   const setActiveProject = useProjectStore((state) => state.setActiveProject);
+  const persistence = useProjectStore((state) => state.persistence);
+  const persistenceError = useProjectStore((state) => state.persistenceError);
   const [query, setQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
   const [sortKey, setSortKey] = useState<SortKey>("updated");
@@ -154,6 +163,19 @@ export function ProjectsPage() {
           </Button>
         }
       />
+
+      {persistence !== "ready" && (
+        <Panel className="flex items-start gap-2.5 px-3 py-2.5">
+          <TriangleAlert
+            size={13}
+            className={cn("mt-px shrink-0", persistence === "loading" ? "text-ink-3" : "text-warn")}
+          />
+          <div className="text-[11px] leading-relaxed">
+            <span className="font-medium text-ink">{persistenceLabels[persistence]}</span>
+            {persistenceError && <p className="mt-0.5 text-ink-3">{persistenceError}</p>}
+          </div>
+        </Panel>
+      )}
 
       <Panel className="flex flex-col gap-3 p-3">
         <div className="flex flex-wrap items-center gap-2">

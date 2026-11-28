@@ -2,6 +2,21 @@
 
 所有重要变更记录在此。格式参考 Keep a Changelog，版本遵循语义化版本。
 
+## [Unreleased] — 2026-11-28（Phase 2 SQLite 持久化）
+
+### 新增
+
+- `src-tauri/src/db/`：`rusqlite` 0.40.2（`bundled`）+ 版本化迁移。数据库为 `app_data_dir()/koesub.sqlite3`，开启 WAL 与 `synchronous = NORMAL`。
+- v1 schema：`projects`、`cues`、`settings`、`test_runs`、`model_files`；`cues` 按 `project_id` 级联删除，`model_files.sha256` 可为 `NULL`，`test_runs.data_source` 受限为 `mock` / `engine`。
+- 命令 `list_projects`、`create_project`、`load_project_cues`、`save_project_cues`：字幕整表替换与 `cue_count` / `review_count` 在同一事务内完成。
+- `src/services/projectService.ts`：项目/字幕的 command 桥；浏览器内抛 `PersistenceUnavailableError`。
+
+### 变更
+
+- `projectStore` 启动 `hydrate()` 从 SQLite 读取项目与字幕，字幕编辑 300 ms 合并写入；切换项目会加载该项目自己的字幕集（ADR-006/017）。
+- 新增 `persistence` / `persistenceError` / `cuesLoading` 状态；写失败或数据库不可用时项目页显示原因，不清空为「已保存」。
+- `VITE_DEMO_FIXTURES=true` 的设计走查模式完全不读写数据库。
+
 ## [Unreleased] — 2026-11-27（Phase 2 设备检测）
 
 ### 新增
