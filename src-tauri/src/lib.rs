@@ -3,6 +3,7 @@ use tauri::Manager;
 
 mod db;
 mod hardware;
+mod media;
 mod project_commands;
 
 /// Compile-time build facts exposed to the UI.
@@ -104,7 +105,8 @@ pub fn run() {
             project_commands::list_projects,
             project_commands::create_project,
             project_commands::load_project_cues,
-            project_commands::save_project_cues
+            project_commands::save_project_cues,
+            media::inspect_media_path
         ])
         .run(tauri::generate_context!())
         .expect("error while running the KoeSub Studio shell");

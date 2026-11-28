@@ -140,6 +140,7 @@
   2. `capabilities/default.json` 只增加 `dialog:allow-open`：不开 `dialog:default`，不授予 save / message / ask / confirm，也不引入 fs 插件。选择器只返回路径，读写仍由后续命令负责。
   3. 文件与目录两个入口都在 `src/services/dialogService.ts`：`pickMediaFile` 按扩展名过滤视频/音频容器，`pickDirectory` 供设置页模型目录使用；取消返回 `null`，两者都不伪造路径。
   4. 浏览器预览抛 `FilePickerUnavailableError`，界面禁用选择按钮并说明「浏览器预览没有系统文件选择器」，不提供手动输入路径作为退路。
-  5. `NewProjectModal` 的媒体路径改为只读展示，项目名可从所选文件名推导（同时处理 `/` 与 `\` 分隔符）。
+  5. `NewProjectModal` 的媒体路径改为只读展示，项目名可从所选文件名推导（同时处理 `/` 与 `\` 分隔符）；推导由显式按钮触发，选文件本身不改写名称。
+  6. 提交创建前调用 `inspect_media_path`（`src-tauri/src/media.rs`）校验路径存在且是文件：WebView 无法 stat 路径，只有 Rust 能回答。不存在、是目录或无法校验时阻止创建，并在表单内显示原因，不写入数据库。
 - **影响**：新建项目必须在桌面应用中完成；Phase 11 的「另存为」需要另行申请 `dialog:allow-save` 与 fs 权限，不能复用本 ADR 的开放范围。
 - **替代方案（未采用）**：HTML `<input type="file">`（WebView 只给 `File` 对象，拿不到可持久化的绝对路径，且无法做原生目录选择）；`tauri-plugin-fs` + 手写路径输入（既不合规也不诚实）。

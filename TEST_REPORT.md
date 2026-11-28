@@ -334,9 +334,10 @@ INFO koesub_studio_lib::project_commands: loaded cues from sqlite project_id=tmp
 | 检查项 | 命令 | 结果 |
 | --- | --- | --- |
 | Rust 库构建（插件注册 + 能力声明校验） | `cargo build --lib` | 退出码 0，无警告 |
+| Rust 单元测试 | `cargo test --lib` | 通过，15 passed（新增 4 项路径校验：存在文件、目录、缺失路径、空白路径） |
 | 权限标识存在 | `grep dialog: gen/schemas/desktop-schema.json` | 包含 `dialog:allow-open`（未使用 `dialog:default`） |
 | TypeScript | `npx tsc -b` | 退出码 0 |
-| 前端构建 | `npm run build` | 退出码 0，`index-vs6H4cHR.js` 467.09 kB（gzip 141.14 kB） |
+| 前端构建 | `npm run build` | 退出码 0，`index-CbKYuHK0.js` 467.90 kB（gzip 141.45 kB） |
 | 桌面壳启动 | `npm run tauri:dev` | 插件注册后启动无 panic，数据库就绪，`list_projects` 正常 |
 | 浏览器预览 | `#/projects?new=1` | 选择按钮 `disabled`、输入框只读、显示「浏览器预览没有系统文件选择器…」 |
 
@@ -359,3 +360,11 @@ INFO koesub_studio_lib::project_commands: loaded projects from sqlite count=0
 - **未验证**：在真实窗口内点击「选择文件」/「浏览」弹出系统对话框并取消或选中。这需要对用户桌面窗口做合成输入，本次未做。需人工点击一次确认：① 对话框能打开；② 选中后路径写入只读框；③ 取消后状态不变。
 - 未覆盖：Windows / Linux 的原生对话框外观与过滤行为（仅 macOS 启动验证）。
 - 浏览器预览路径已实测：按钮禁用并给出原因，不会静默失败。
+
+### 12.4 提交时的路径校验（2026-11-28 补充）
+
+- 新增 Rust `inspect_media_path`（`src-tauri/src/media.rs`）：`fs::metadata` → `{ exists, isFile }`。路径不存在属于正常回答（`exists: false`），只有元数据读不出来（权限等）才返回错误。日志记录 `media path inspected path=… exists=… is_file=…`。
+- 前端 `src/services/mediaService.ts` 桥接；`NewProjectModal` 提交时先校验，按钮显示「校验中…」并在完成前保持禁用。
+- 失败分支：不存在 → 「这个路径上没有文件，可能已被移动、重命名或删除，请重新选择。」；是目录 → 「选中的是目录而不是文件，请选择具体的视频或音频文件。」；命令异常 → 显示后端原文。三种情况都不创建项目、不写数据库，弹窗保持打开。
+- 单元测试覆盖：存在文件（`exists && isFile`）、目录（`exists && !isFile`）、缺失路径（`exists: false`，不是错误）、空白路径（视为不存在）。
+- **未验证**：表单内的错误提示渲染未在界面中实际触发（浏览器预览无法选文件，桌面窗口不做合成输入）；需要人工选择后删掉文件再提交一次确认。

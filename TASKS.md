@@ -47,7 +47,9 @@
 - `src/services/dialogService.ts`：`pickMediaFile`（视频/音频扩展名过滤）、`pickDirectory`、`canPickFiles`；取消返回 `null`，不在 Tauri 环境抛 `FilePickerUnavailableError`。
 - `NewProjectModal`：媒体路径改为只读展示 + 「选择文件」，取消不影响已选路径；项目名可从文件名推导（兼容 `/` 与 `\`）。浏览器预览禁用按钮并说明原因。
 - 设置页「模型目录 → 浏览」接入原生目录选择。
-- 验证：`cargo build --lib` 退出码 0（插件注册、能力声明通过校验）；`npx tsc -b` 退出码 0；`npm run build` 退出码 0；桌面壳重启日志无 panic 与权限错误。详见 `TEST_REPORT.md` §12。
+- 路径存在性校验：Rust `inspect_media_path`（`src-tauri/src/media.rs`，`fs::metadata`）与 `src/services/mediaService.ts`；新建项目提交前校验存在且为文件，不存在/是目录/无法校验时阻止创建并在表单内显示原因，不写库。
+- 简化：`dialogService` 的两处「非 Tauri 拦截 + 单值结果规整」合并为 `assertDesktop` / `openOnePath`；去掉选文件时顺带改写项目名的隐式分支，名称推导只由显式按钮触发。
+- 验证：`cargo test --lib` 15 passed（含 4 项路径校验）；`cargo build --lib` 退出码 0（插件注册、能力声明通过校验）；`npx tsc -b` 退出码 0；`npm run build` 退出码 0；桌面壳重启日志无 panic 与权限错误。详见 `TEST_REPORT.md` §12。
 - 未验证：桌面窗口内的选择器打开/取消未由自动化驱动（不对真实窗口做合成输入），需人工点击一次。
 
 ## 1. 当前完成位置

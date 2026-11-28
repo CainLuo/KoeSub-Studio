@@ -43,11 +43,13 @@
 | 前端 | `projectService` 桥接；`projectStore.hydrate()` + 300 ms 合并写入 |
 | 原生文件选择 | `tauri-plugin-dialog` 2.x；`src/services/dialogService.ts` 的 `pickMediaFile` / `pickDirectory`；`NewProjectModal` 与设置页模型目录接入 |
 | 权限 | `capabilities/default.json` 只加 `dialog:allow-open`（ADR-018）；未引入 fs 插件 |
+| 路径校验 | `src-tauri/src/media.rs` 的 `inspect_media_path`（`fs::metadata`）+ `src/services/mediaService.ts`；新建项目提交前校验存在且为文件 |
 
 ## 验证边界
 
 - 桌面壳启动时插件注册成功、能力声明通过构建校验（`cargo build --lib` 退出码 0）。
 - 浏览器预览：选择按钮禁用，提示「浏览器预览没有系统文件选择器」。
+- 路径校验有单元测试（存在文件、目录、缺失路径、空白路径）；表单内错误提示未在界面中实际触发。
 - **未验证**：在真实窗口中点击「选择文件」弹出系统对话框并取消/选中——不对桌面窗口做合成输入，需人工确认（见 `TEST_REPORT.md` §12）。
 
 ## 后续（留给 Phase 3–4）
