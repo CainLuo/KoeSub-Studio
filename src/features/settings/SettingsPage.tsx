@@ -15,6 +15,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { reportedLogicalCores } from "@/services/systemService";
+import { canPickFiles, pickDirectory } from "@/services/dialogService";
 import { useSystemStore } from "@/store/systemStore";
 import { installedBytes } from "@/data/modelCatalog";
 import { formatBytes, formatDateTime } from "@/lib/format";
@@ -68,6 +69,19 @@ export function SettingsPage() {
     setActiveSection(id);
     const element = document.getElementById(`settings-${id}`);
     element?.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
+
+  const chooseModelDirectory = async () => {
+    try {
+      const directory = await pickDirectory("选择模型目录");
+      if (directory) updateSettings({ modelDirectory: directory });
+    } catch (error) {
+      pushToast({
+        tone: "bad",
+        title: "无法打开目录选择器",
+        description: error instanceof Error ? error.message : String(error),
+      });
+    }
   };
 
   return (
@@ -158,7 +172,8 @@ export function SettingsPage() {
                     variant="secondary"
                     icon={<FolderOpen size={12} />}
                     className="shrink-0"
-                    onClick={() => pushToast({ tone: "info", title: "目录选择器将在 Phase 2 接入", description: "当前为可编辑路径。" })}
+                    disabled={!canPickFiles()}
+                    onClick={() => void chooseModelDirectory()}
                   >
                     浏览
                   </Button>

@@ -326,3 +326,36 @@ INFO koesub_studio_lib::project_commands: loaded cues from sqlite project_id=tmp
 - 写入失败（磁盘满、约束错误等）：`persistence` 为 `error`，显示后端返回的错误原文，界面不清空为「已保存」。
 - schema 版本高于本程序：拒绝打开并提示升级应用（已实现，未在测试中构造该场景）。
 - 未覆盖：Windows / Linux 实机数据库读写；大列表（>1000 条字幕）写入耗时。
+
+## 12. Phase 2 — 原生文件选择（2026-11-28）
+
+### 12.1 检查
+
+| 检查项 | 命令 | 结果 |
+| --- | --- | --- |
+| Rust 库构建（插件注册 + 能力声明校验） | `cargo build --lib` | 退出码 0，无警告 |
+| 权限标识存在 | `grep dialog: gen/schemas/desktop-schema.json` | 包含 `dialog:allow-open`（未使用 `dialog:default`） |
+| TypeScript | `npx tsc -b` | 退出码 0 |
+| 前端构建 | `npm run build` | 退出码 0，`index-vs6H4cHR.js` 467.09 kB（gzip 141.14 kB） |
+| 桌面壳启动 | `npm run tauri:dev` | 插件注册后启动无 panic，数据库就绪，`list_projects` 正常 |
+| 浏览器预览 | `#/projects?new=1` | 选择按钮 `disabled`、输入框只读、显示「浏览器预览没有系统文件选择器…」 |
+
+桌面壳日志（重启后）：
+
+```text
+INFO koesub_studio_lib: starting KoeSub Studio shell version="0.1.0" arch="aarch64"
+INFO koesub_studio_lib: local database ready path=/Users/cainluo/Library/Application Support/studio.koesub.app/koesub.sqlite3
+INFO koesub_studio_lib::project_commands: loaded projects from sqlite count=0
+```
+
+### 12.2 行为变更
+
+- 新建项目的媒体路径不再手动输入：`readOnly` 展示，由 `pickMediaFile` 写入；取消选择不改变已选路径。
+- 选择后若项目名为空，从文件名推导（同时处理 `/` 与 `\`，Windows 路径正确）。
+- 设置页「模型目录 → 浏览」由 `pickDirectory` 写入 `settings.modelDirectory`，输入框仍可手动编辑。
+
+### 12.3 验证边界
+
+- **未验证**：在真实窗口内点击「选择文件」/「浏览」弹出系统对话框并取消或选中。这需要对用户桌面窗口做合成输入，本次未做。需人工点击一次确认：① 对话框能打开；② 选中后路径写入只读框；③ 取消后状态不变。
+- 未覆盖：Windows / Linux 的原生对话框外观与过滤行为（仅 macOS 启动验证）。
+- 浏览器预览路径已实测：按钮禁用并给出原因，不会静默失败。

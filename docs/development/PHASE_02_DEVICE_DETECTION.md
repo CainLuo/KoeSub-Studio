@@ -1,6 +1,6 @@
 # PHASE 02 — Device Detection & Persistence
 
-- 状态：`IN_PROGRESS`（设备检测与 SQLite 已完成；原生文件选择未开始）
+- 状态：`NEEDS_REVIEW`（设备检测、SQLite、原生文件选择均已完成；等待人工点击验收）
 - 依赖：Phase 1 验收通过（UI 部分已通过，人工验收仍待完成）
 
 ## 目标
@@ -13,7 +13,7 @@
 - `sysinfo` 或平台 API；GPU 探测按平台条件编译。**已完成**
 - `HardwareProfile.dataSource = "detected"`；探测失败时保持 `null` 并显示「未检测」，不得回退到 Mock 数据。**已完成**
 - SQLite：projects、cues、settings、test_runs、model_files 表；迁移脚本与版本号。**已完成**（v1，`schema_migrations` 记录版本）
-- 原生文件选择（tauri-plugin-dialog），FFprobe 仍留到 Phase 5。**未开始**
+- 原生文件选择（tauri-plugin-dialog），FFprobe 仍留到 Phase 5。**已完成**（文件与目录，仅 `dialog:allow-open`，ADR-018）
 
 ## 交付物
 
@@ -41,8 +41,16 @@
 | Schema v1 | `projects`、`cues`、`settings`、`test_runs`、`model_files`；设计见 ADR-017 |
 | 命令 | `list_projects`、`create_project`、`load_project_cues`、`save_project_cues` |
 | 前端 | `projectService` 桥接；`projectStore.hydrate()` + 300 ms 合并写入 |
+| 原生文件选择 | `tauri-plugin-dialog` 2.x；`src/services/dialogService.ts` 的 `pickMediaFile` / `pickDirectory`；`NewProjectModal` 与设置页模型目录接入 |
+| 权限 | `capabilities/default.json` 只加 `dialog:allow-open`（ADR-018）；未引入 fs 插件 |
 
-## 后续（本 Phase 剩余）
+## 验证边界
 
-1. `tauri-plugin-dialog` 原生文件选择与目录选择（需在 `capabilities/default.json` 显式授权，ADR-012）。
-2. 把 `settings` / `test_runs` / `model_files` 表接入命令（Phase 3–4）。
+- 桌面壳启动时插件注册成功、能力声明通过构建校验（`cargo build --lib` 退出码 0）。
+- 浏览器预览：选择按钮禁用，提示「浏览器预览没有系统文件选择器」。
+- **未验证**：在真实窗口中点击「选择文件」弹出系统对话框并取消/选中——不对桌面窗口做合成输入，需人工确认（见 `TEST_REPORT.md` §12）。
+
+## 后续（留给 Phase 3–4）
+
+1. 把 `settings` / `test_runs` / `model_files` 表接入命令（Phase 3–4）。
+2. Phase 5 接入 FFprobe 后，用所选路径真实读取音轨；路径目前只是引用。

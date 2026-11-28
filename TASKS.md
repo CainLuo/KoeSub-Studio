@@ -1,8 +1,8 @@
 # TASKS
 
 > 更新时间：2026-11-28
-> 当前阶段：**Phase 2 — 设备检测与持久化（设备检测 + SQLite 已完成，原生文件选择未开始）**
-> 阶段状态：**IN_PROGRESS**（Phase 1 UI 仍待人工验收；设备检测与持久化已 macOS 实机验证）
+> 当前阶段：**Phase 2 — 设备检测与持久化（设备检测、SQLite、原生文件选择均已完成）**
+> 阶段状态：**NEEDS_REVIEW**（实现完整，等待人工点击验收；macOS 实机已验证检测、持久化与启动）
 
 ## 0. 最新结论（2026-11-27 合规审查）
 
@@ -40,6 +40,15 @@
 - 迁移设计、JSON 列与迁移规则记入 `DECISIONS.md` ADR-017。
 - 验证：`cargo test --lib` 11 passed（含迁移幂等、级联删除、项目/字幕往返）；`tsc -b` / `npm run build` 退出码 0。详见 `TEST_REPORT.md` §11。
 - 未接入：`settings` / `test_runs` / `model_files` 已建表，命令留到 Phase 3–4。
+
+### 0.4 原生文件选择落地（2026-11-28，Phase 2 第三项）
+
+- 依赖 `tauri-plugin-dialog` 2.x；`lib.rs` 注册插件，`capabilities/default.json` **只**新增 `dialog:allow-open`（ADR-018，未开 `dialog:default`、未引入 fs）。
+- `src/services/dialogService.ts`：`pickMediaFile`（视频/音频扩展名过滤）、`pickDirectory`、`canPickFiles`；取消返回 `null`，不在 Tauri 环境抛 `FilePickerUnavailableError`。
+- `NewProjectModal`：媒体路径改为只读展示 + 「选择文件」，取消不影响已选路径；项目名可从文件名推导（兼容 `/` 与 `\`）。浏览器预览禁用按钮并说明原因。
+- 设置页「模型目录 → 浏览」接入原生目录选择。
+- 验证：`cargo build --lib` 退出码 0（插件注册、能力声明通过校验）；`npx tsc -b` 退出码 0；`npm run build` 退出码 0；桌面壳重启日志无 panic 与权限错误。详见 `TEST_REPORT.md` §12。
+- 未验证：桌面窗口内的选择器打开/取消未由自动化驱动（不对真实窗口做合成输入），需人工点击一次。
 
 ## 1. 当前完成位置
 
@@ -85,7 +94,7 @@ Phase 1 全部子任务已完成：
 - 真实 ASR、VAD、对齐、翻译均未实现（按计划属于 Phase 4–9）。
 - 模型下载器、实验室推理引擎均未实现，界面显示 `NOT_IMPLEMENTED`。
 - 设备检测只有 macOS 实机验证；Windows 探测分支编译通过但未在 Windows 运行。
-- 原生文件选择（`tauri-plugin-dialog`）未开始（Phase 2 剩余部分）。
+- 原生文件选择已接入（文件与目录），但未做人工点击验收：选择器在真实窗口中打开/取消需要人工确认一次。
 - 项目与字幕已写入 SQLite；模型安装状态、设置页设置、测试记录仍只在内存 / `localStorage`（`settings` / `test_runs` / `model_files` 表已建但未接入命令）。
 - 导出使用浏览器下载，不是原生保存对话框。
 - 无自动化测试套件（Vitest / Playwright 尚未引入）。
@@ -109,7 +118,7 @@ Phase 1 全部子任务已完成：
    - 选择随包分发或首次运行下载的 llama.cpp 运行时；
    - 用真实 Qwen3-4B 生成一条字幕的中文译文，记录耗时与内存；
    - 运行时缺失时返回 `Missing runtime dependency`，不回退远程。
-3. **Phase 2 剩余：原生文件选择**：接入 `tauri-plugin-dialog`，在 `capabilities/default.json` 显式授予权限（ADR-012），替换 `NewProjectModal` 的手动输入路径。
+3. **Phase 2 已完成**：设备检测、SQLite 持久化、原生文件选择均已落地（ADR-016/017/018）；剩 `settings` / `test_runs` / `model_files` 命令接入（Phase 3–4 随模型管理器与测试中心做）。
 4. 清理剩余未验证的模型来源：没有可核对 SHA-256 的条目必须标记「来源待验证」并禁止下载。
 
 ## 6. 禁止事项提醒

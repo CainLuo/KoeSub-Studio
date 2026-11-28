@@ -62,6 +62,7 @@ features ─► store ─► domain
 | `labService.ts` | 实验室引擎占位：只记录已知事实并抛出 `EngineUnavailableError` | 不得生成 `TestRun` 或任何指标 |
 | `systemService.ts` | 调用 `get_hardware_profile` 并映射契约；浏览器内抛 `HardwareProbeUnavailableError`；另导出 WebView 报告的逻辑核心数 | 不得填写型号、内存、GPU 或加速后端；未报告字段保持 `null` |
 | `projectService.ts` | 项目与字幕的 SQLite 命令桥：`list_projects`、`create_project`、`load_project_cues`、`save_project_cues` | 浏览器内抛 `PersistenceUnavailableError`，不假装已保存 |
+| `dialogService.ts` | 原生文件/目录选择：`pickMediaFile`（视频/音频过滤）、`pickDirectory`、`canPickFiles` | 只返回路径，不读取或复制文件；取消返回 `null`，浏览器内抛 `FilePickerUnavailableError`；权限仅 `dialog:allow-open`（ADR-018） |
 | `desktopBridge.ts` | 检测 Tauri 环境并调用 `get_build_info` | 浏览器返回 `null`，不伪造 |
 
 `labService` 接收 `AbortSignal`，当前实现没有异步等待，取消会抛 `LabCancelledError`。

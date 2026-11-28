@@ -81,6 +81,7 @@
 - **背景**：Phase 1 不需要读写任意文件。
 - **决策**：`capabilities/default.json` 仅授予 `core:default`；CSP 暂为 `null`，仅因本地资源与 Vite HMR。
 - **影响**：接入模型下载器或文件系统前，必须显式增加权限并配置 CSP 白名单，记录到本文件。
+- **后续（ADR-018）**：已首次扩权，仅增加 `dialog:allow-open`（原生文件/目录选择），CSP 仍为 `null`。
 
 ## ADR-013：Phase 1 的 API Key 只存内存（已被 ADR-014 取代）
 
@@ -130,3 +131,15 @@
   8. `VITE_DEMO_FIXTURES=true` 的设计走查模式完全不读写数据库。
 - **影响**：重启后项目与字幕保留；`settings` / `test_runs` / `model_files` 已建表但命令留到 Phase 3–4 接入；schema 变更必须新增迁移文件并提升 `SCHEMA_VERSION`；Rust 与 TS 两侧结构体/接口需同步修改。
 - **替代方案（未采用）**：`tauri-plugin-sql`（仍要手写 SQL，且多一层插件权限与异步封装）；JSON 文件存储（无事务与索引，并发写风险高）。
+
+## ADR-018：原生文件选择只授予 `dialog:allow-open`
+
+- **背景**：Phase 2 要求用原生文件选择替换手动输入路径（新建项目导入媒体）与目录选择（设置页模型目录）；ADR-012 规定新增权限必须显式声明并记录。
+- **决策**：
+  1. 依赖 `tauri-plugin-dialog` 2.x（MIT），Rust 侧 `tauri_plugin_dialog::init()` 注册，前端 `@tauri-apps/plugin-dialog`。
+  2. `capabilities/default.json` 只增加 `dialog:allow-open`：不开 `dialog:default`，不授予 save / message / ask / confirm，也不引入 fs 插件。选择器只返回路径，读写仍由后续命令负责。
+  3. 文件与目录两个入口都在 `src/services/dialogService.ts`：`pickMediaFile` 按扩展名过滤视频/音频容器，`pickDirectory` 供设置页模型目录使用；取消返回 `null`，两者都不伪造路径。
+  4. 浏览器预览抛 `FilePickerUnavailableError`，界面禁用选择按钮并说明「浏览器预览没有系统文件选择器」，不提供手动输入路径作为退路。
+  5. `NewProjectModal` 的媒体路径改为只读展示，项目名可从所选文件名推导（同时处理 `/` 与 `\` 分隔符）。
+- **影响**：新建项目必须在桌面应用中完成；Phase 11 的「另存为」需要另行申请 `dialog:allow-save` 与 fs 权限，不能复用本 ADR 的开放范围。
+- **替代方案（未采用）**：HTML `<input type="file">`（WebView 只给 `File` 对象，拿不到可持久化的绝对路径，且无法做原生目录选择）；`tauri-plugin-fs` + 手写路径输入（既不合规也不诚实）。

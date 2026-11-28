@@ -114,7 +114,7 @@
 
 ### 2.3 尚未实现（属后续 Phase，但需在此明确记账）
 
-FFmpeg/FFprobe、VAD、ASR、对齐、本地 llama.cpp 翻译、真实播放器与波形、原生文件对话框、模型下载器、引擎 Adapter trait、任务调度与断点恢复、三平台打包与签名。
+FFmpeg/FFprobe、VAD、ASR、对齐、本地 llama.cpp 翻译、真实播放器与波形、模型下载器、引擎 Adapter trait、任务调度与断点恢复、三平台打包与签名。（原生文件/目录对话框已于 2026-11-28 实现，仅 `dialog:allow-open`，ADR-018。）
 
 ---
 
@@ -180,7 +180,7 @@ FFmpeg/FFprobe、VAD、ASR、对齐、本地 llama.cpp 翻译、真实播放器�
 5. **无自动化质量门禁**：无 lint（`lint` 脚本已删除）、无测试、无 CI，规格 24.4 要求的可测试性无从验证。
 6. **没有共享契约生成**：`domain/types.ts` 手写镜像 Rust 结构，只有 `BuildInfo` 一处真实对应；后续命令增多会出现漂移（规格 4.2 的 `AsrEngine` trait 完全没有）。
 7. **无错误分级**：前端错误只有字符串 `errorSummary`；规格要求结构化错误码与可执行下一步。
-8. **Tauri 安全配置未就绪**：`csp: null`，能力只有 `core:default`；一旦实现下载器与文件写入必须同步收紧（ADR-012 已预留说明）。
+8. **Tauri 安全配置未就绪**：`csp: null`，能力为 `core:default` + `dialog:allow-open`（仅文件/目录打开，ADR-018）；一旦实现下载器与文件写入必须同步收紧（ADR-012 已预留说明）。
 
 ---
 

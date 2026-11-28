@@ -2,6 +2,18 @@
 
 所有重要变更记录在此。格式参考 Keep a Changelog，版本遵循语义化版本。
 
+## [Unreleased] — 2026-11-28（Phase 2 原生文件选择）
+
+### 新增
+
+- 依赖 `tauri-plugin-dialog` 2.x 与 `@tauri-apps/plugin-dialog`；`capabilities/default.json` 只新增 `dialog:allow-open`（ADR-012/018）。
+- `src/services/dialogService.ts`：`pickMediaFile`（按视频/音频扩展名过滤）、`pickDirectory`、`canPickFiles`；浏览器内抛 `FilePickerUnavailableError`。
+
+### 变更
+
+- `NewProjectModal` 的媒体路径由手动输入改为系统文件选择器选择，路径只读展示；选择后若项目名为空则从文件名推导（兼容 `/` 与 `\`）。浏览器预览禁用选择按钮并说明原因。
+- 设置页「存储 → 模型目录 → 浏览」接入原生目录选择，替换原「目录选择器将在 Phase 2 接入」提示。
+
 ## [Unreleased] — 2026-11-28（Phase 2 SQLite 持久化）
 
 ### 新增

@@ -2,13 +2,15 @@ import { useEffect, useMemo, useState } from "react";
 import { AudioLines, FileSearch, FolderOpen } from "lucide-react";
 import { useProjectStore } from "@/store/projectStore";
 import { useAppStore } from "@/store/appStore";
+import { canPickFiles, pickMediaFile } from "@/services/dialogService";
 import { Modal } from "@/components/ui/Modal";
 import { Button } from "@/components/ui/Button";
 import { Field, Input } from "@/components/ui/Field";
 import { Badge } from "@/components/ui/Badge";
 
+/** Paths come from the OS dialog, so both separators must be handled. */
 function inferTitleFromPath(path: string): string {
-  const filename = path.split("/").pop() ?? path;
+  const filename = path.split(/[\\/]/).pop() ?? path;
   return filename.replace(/\.[^.]+$/, "").replace(/[_-]+/g, " ").trim();
 }
 
@@ -18,18 +20,39 @@ export function NewProjectModal({ open, onClose }: { open: boolean; onClose: () 
   const [videoPath, setVideoPath] = useState("");
   const [title, setTitle] = useState("");
   const [originalTitle, setOriginalTitle] = useState("");
+  const [picking, setPicking] = useState(false);
+  const desktopPicker = canPickFiles();
 
   useEffect(() => {
     if (!open) return;
     setVideoPath("");
     setTitle("");
     setOriginalTitle("");
+    setPicking(false);
   }, [open]);
 
   const canSubmit = useMemo(
     () => title.trim().length > 0 && videoPath.trim().length > 0,
     [title, videoPath],
   );
+
+  const chooseFile = async () => {
+    setPicking(true);
+    try {
+      const path = await pickMediaFile();
+      if (!path) return;
+      setVideoPath(path);
+      if (!title.trim()) setTitle(inferTitleFromPath(path));
+    } catch (error) {
+      pushToast({
+        tone: "bad",
+        title: "无法打开文件选择器",
+        description: error instanceof Error ? error.message : String(error),
+      });
+    } finally {
+      setPicking(false);
+    }
+  };
 
   const submit = () => {
     if (!canSubmit) return;
@@ -66,29 +89,28 @@ export function NewProjectModal({ open, onClose }: { open: boolean; onClose: () 
         <Field
           label="媒体文件"
           htmlFor="video-path"
-          hint="当前不会读取真实文件；FFprobe 音轨检测将在 Phase 5 实现。"
+          hint={
+            desktopPicker
+              ? "通过系统文件选择器选取，只保存路径引用，不复制视频；FFprobe 音轨检测将在 Phase 5 实现。"
+              : "浏览器预览没有系统文件选择器；请在桌面应用（npm run tauri:dev）中新建项目。"
+          }
         >
           <div className="flex gap-2">
             <Input
               id="video-path"
               value={videoPath}
-              onChange={(event) => setVideoPath(event.target.value)}
-              placeholder="/Users/…/video.mkv"
+              readOnly
+              placeholder="尚未选择文件"
               className="font-mono text-[11.5px]"
             />
             <Button
               variant="secondary"
               icon={<FolderOpen size={12} />}
               className="shrink-0"
-              onClick={() =>
-                pushToast({
-                  tone: "info",
-                  title: "原生文件选择器尚未实现",
-                  description: "NOT_IMPLEMENTED：Phase 2 接入 Tauri dialog 后可用，当前请手动输入路径。",
-                })
-              }
+              disabled={!desktopPicker || picking}
+              onClick={() => void chooseFile()}
             >
-              选择文件
+              {picking ? "选择中…" : "选择文件"}
             </Button>
           </div>
         </Field>

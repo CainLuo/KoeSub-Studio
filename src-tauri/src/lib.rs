@@ -69,6 +69,9 @@ pub fn run() {
     );
 
     tauri::Builder::default()
+        // Native file picker. The UI may only *open* a dialog: the capability
+        // file grants `dialog:allow-open` and nothing wider (ADR-012).
+        .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             // The database is opened once per launch. A failure is recorded and
             // surfaced to the UI instead of blocking startup or faking writes.
