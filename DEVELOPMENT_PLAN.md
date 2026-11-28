@@ -6,7 +6,7 @@
 | --- | --- | --- | --- |
 | 1 | 完整 UI + 交互 + 真实空状态 | `NEEDS_REVIEW` | 2026-11-27 已完成 P0 数据诚实纠偏（Mock 隔离、无假下载/假硬件）；仍缺真实推理能力，见 `PROJECT_AUDIT.md` |
 | 2 | 真实设备检测 + SQLite 持久化 + 原生文件选择 | `NEEDS_REVIEW` | 设备检测已完成并实机验证（2026-11-27）；SQLite 持久化已完成（`src-tauri/src/db/`，ADR-017，2026-11-28）；原生文件选择已完成（`tauri-plugin-dialog`，仅 `dialog:allow-open`，ADR-018） |
-| 3 | 模型管理器后端（下载、SHA256、断点续传、卸载） | `NOT_STARTED` | 复用现有 Model Center UI |
+| 3 | 模型管理器后端（下载、SHA256、断点续传、卸载） | `IN_PROGRESS` | 下载/校验/续传/卸载已完成（`src-tauri/src/downloads.rs`，ADR-019）；队列与限速未做；真实拉取因本机无法访问 huggingface.co 未验证 |
 | 4 | 模型测试中心后端（真实兼容性/推理测试） | `NOT_STARTED` | 保留现有失败语义 |
 | 5 | 音频流水线（FFmpeg/FFprobe、音轨选择、VAD） | `NOT_STARTED` | ffmpeg 尚未安装 |
 | 6 | 多 ASR 识别（Kotoba Whisper / Qwen3-ASR） | `NOT_STARTED` | |

@@ -75,7 +75,7 @@ src/
 ├── domain/         领域类型、标签、字幕质量检查、SRT 生成
 ├── features/       按页面或能力划分的功能模块
 ├── lib/            格式化、类名、下载等无状态工具
-├── services/       实验室引擎占位、硬件档案占位、桌面桥
+├── services/       实验室引擎占位、硬件/项目/模型/文件选择命令桥
 └── store/          zustand 状态（app / project / model）
 src-tauri/          Tauri 2 外壳与 Rust 命令
 docs/               产品规格、架构与阶段记录
@@ -87,9 +87,9 @@ docs/               产品规格、架构与阶段记录
 
 ## 6. 已知限制（Phase 1）
 
-- 项目与字幕保存在 SQLite（`app_data_dir()/koesub.sqlite3`，WAL），重启后保留；模型安装状态与测试记录仍只在内存。
-- 模型目录只有元数据：没有下载器，没有安装状态，没有磁盘文件；所有变体为 `not_tested`。
-- 模型实验室与模型下载器尚未实现，界面显示 `NOT_IMPLEMENTED`；新建项目与模型目录使用系统文件/目录选择器（只保存路径引用）。
+- 项目与字幕保存在 SQLite（`app_data_dir()/koesub.sqlite3`，WAL），重启后保留；模型安装记录写入 `model_files` 表，测试记录仍只在内存。
+- 模型可由应用下载：HTTP Range 续传、SHA-256 校验、原子落盘（`download_model`，ADR-019）。兼容性仍全部 `not_tested`，来源未核对（`sha256: null`）的变体保持禁用。
+- 模型实验室的推理仍未实现，运行返回 `Missing runtime dependency`；新建项目与模型目录使用系统文件/目录选择器（只保存路径引用）。
 - 不提供远程 LLM / API Key；翻译模型固定为本地 GGUF，但 llama.cpp 运行时尚未接入（ADR-014）。
 - 未接入真实 FFmpeg / FFprobe、ASR、VAD、Forced Alignment、本地翻译推理。
 - 视频画面与波形为确定性占位图；播放器是虚拟播放头，不发声。

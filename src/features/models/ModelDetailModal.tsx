@@ -10,10 +10,13 @@ import {
 } from "lucide-react";
 import type { ModelRecord } from "@/domain/types";
 import { formatBytes } from "@/lib/format";
-import { useModelStore } from "@/store/modelStore";
+import { useModelStore, downloadKey } from "@/store/modelStore";
+import { useAppStore } from "@/store/appStore";
+import { canManageModelFiles } from "@/services/modelService";
 import { Modal } from "@/components/ui/Modal";
 import { Button } from "@/components/ui/Button";
 import { Badge } from "@/components/ui/Badge";
+import { Progress } from "@/components/ui/Progress";
 import { CompatibilityBadge } from "@/components/domain/StatusBadges";
 import { runtimeLabels } from "@/domain/labels";
 import { cn } from "@/lib/cn";
@@ -28,9 +31,22 @@ export function ModelDetailModal({
   onClose: () => void;
 }) {
   const navigate = useNavigate();
-  const removeVariant = useModelStore((state) => state.removeVariant);
+  const uninstallVariant = useModelStore((state) => state.uninstallVariant);
+  const downloadVariant = useModelStore((state) => state.downloadVariant);
+  const downloads = useModelStore((state) => state.downloads);
+  const cancelVariantDownload = useModelStore((state) => state.cancelVariantDownload);
   const setDefaultVariant = useModelStore((state) => state.setDefaultVariant);
+  const modelDirectory = useAppStore((state) => state.settings.modelDirectory);
+  const pushToast = useAppStore((state) => state.pushToast);
   const [confirmingVariant, setConfirmingVariant] = useState<string | null>(null);
+
+  const desktop = canManageModelFiles();
+  const notify = (title: string, error: unknown) =>
+    pushToast({
+      tone: "bad",
+      title,
+      description: error instanceof Error ? error.message : String(error),
+    });
 
   if (!model) return null;
 
@@ -133,6 +149,13 @@ export function ModelDetailModal({
             {model.variants.map((variant) => {
               const isDefault = variant.id === model.defaultVariantId;
               const sourceUnverified = variant.sha256 === null;
+              const download = downloads[downloadKey(model.id, variant.id)];
+              const busy =
+                download?.state === "downloading" || download?.state === "verifying";
+              const percent =
+                download && download.total > 0
+                  ? Math.min(100, Math.round((download.downloaded / download.total) * 100))
+                  : 0;
               return (
                 <div
                   key={variant.id}
@@ -188,8 +211,10 @@ export function ModelDetailModal({
                           size="xs"
                           variant="danger"
                           onClick={() => {
-                            removeVariant(model.id, variant.id);
                             setConfirmingVariant(null);
+                            void uninstallVariant(model.id, variant.id, modelDirectory).catch(
+                              (error: unknown) => notify("删除失败", error),
+                            );
                           }}
                         >
                           删除
@@ -198,16 +223,59 @@ export function ModelDetailModal({
                     </div>
                   ) : (
                     <div className="mt-2 flex flex-wrap items-center gap-1.5 border-t border-line/60 pt-2">
-                      {!variant.installed && (
-                        <Button
-                          size="xs"
-                          variant="subtle"
-                          icon={<Download size={10} />}
-                          disabled
-                          title="NOT_IMPLEMENTED：download_model 命令将在 Phase 2 接入"
-                        >
-                          下载 · NOT_IMPLEMENTED
-                        </Button>
+                      {busy && download ? (
+                        <>
+                          <div className="min-w-[110px] flex-1">
+                            <Progress value={percent} tone="accent" />
+                          </div>
+                          <span className="text-[9.5px] tabular-nums text-ink-3">
+                            {download.state === "verifying"
+                              ? "校验 SHA-256…"
+                              : `${percent}% · ${formatBytes(download.downloaded)}`}
+                          </span>
+                          <Button
+                            size="xs"
+                            variant="ghost"
+                            onClick={() => void cancelVariantDownload(model.id, variant.id)}
+                          >
+                            取消
+                          </Button>
+                        </>
+                      ) : (
+                        !variant.installed && (
+                          <Button
+                            size="xs"
+                            variant="subtle"
+                            icon={<Download size={10} />}
+                            disabled={!desktop || sourceUnverified}
+                            title={
+                              !desktop
+                                ? "浏览器预览不下载模型"
+                                : sourceUnverified
+                                  ? "来源与 SHA-256 未核对，下载保持禁用"
+                                  : `下载到 ${modelDirectory}`
+                            }
+                            onClick={() => {
+                              void downloadVariant(model.id, variant.id, modelDirectory).catch(
+                                (error: unknown) => notify("下载失败", error),
+                              );
+                            }}
+                          >
+                            {download?.state === "failed"
+                              ? "重试下载"
+                              : download?.state === "cancelled"
+                                ? "继续下载"
+                                : "下载"}
+                          </Button>
+                        )
+                      )}
+                      {download?.state === "failed" && (
+                        <span className="text-[9.5px] text-bad">上次下载失败</span>
+                      )}
+                      {download?.state === "cancelled" && (
+                        <span className="text-[9.5px] text-ink-3">
+                          已暂停 · 已下载 {formatBytes(download.downloaded)}，可继续
+                        </span>
                       )}
                       {model.engineState === "coming_soon" && (
                         <Badge tone="neutral">引擎未接入 · 测试会失败</Badge>

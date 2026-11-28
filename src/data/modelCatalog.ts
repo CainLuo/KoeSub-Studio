@@ -3,15 +3,8 @@ import type { ModelRecord, ModelVariant } from "@/domain/types";
 const GB = 1024 ** 3;
 const MB = 1024 ** 2;
 
-function variant(
-  input: Omit<ModelVariant, "installed" | "downloadState" | "downloadProgress">,
-): ModelVariant {
-  return {
-    installed: false,
-    downloadState: "idle",
-    downloadProgress: 0,
-    ...input,
-  };
+function variant(input: Omit<ModelVariant, "installed">): ModelVariant {
+  return { installed: false, ...input };
 }
 
 const UNVERIFIED_SOURCE =

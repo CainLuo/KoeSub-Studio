@@ -144,3 +144,20 @@
   6. 提交创建前调用 `inspect_media_path`（`src-tauri/src/media.rs`）校验路径存在且是文件：WebView 无法 stat 路径，只有 Rust 能回答。不存在、是目录或无法校验时阻止创建，并在表单内显示原因，不写入数据库。
 - **影响**：新建项目必须在桌面应用中完成；Phase 11 的「另存为」需要另行申请 `dialog:allow-save` 与 fs 权限，不能复用本 ADR 的开放范围。
 - **替代方案（未采用）**：HTML `<input type="file">`（WebView 只给 `File` 对象，拿不到可持久化的绝对路径，且无法做原生目录选择）；`tauri-plugin-fs` + 手写路径输入（既不合规也不诚实）。
+
+## ADR-019：模型下载用 `ureq` + `sha2`，`.part` 校验通过后才原子落盘
+
+- **背景**：模型中心此前只有元数据，下载按钮是 `NOT_IMPLEMENTED`；规格要求应用自己下载模型、校验完整性并支持断点续传（ADR-014）。
+- **决策**：
+  1. HTTP 客户端用 `ureq` 2（rustls，MIT/Apache-2.0），跑在 blocking 线程池。不引入 `reqwest` + tokio：下载是单流顺序写盘，不需要 async 生态，体积与编译时间都更小。
+  2. 哈希用 `sha2`（MIT/Apache-2.0），流式读取，2.3 GiB 也不需要整块进内存。
+  3. 目标路径 `settings.modelDirectory/<fileName>`（支持 `~` 展开、必须是绝对路径）；临时文件放同目录 `<fileName>.part`，所以 `rename` 是原子的，崩溃不会留下半个「已安装」文件。
+  4. 续传：有 `.part` 时发 `Range: bytes=<len>-`；206 追加，200 说明服务器忽略了 Range → 截断重写，416 视为已下完直接校验。
+  5. 校验：SHA-256 不匹配删除 `.part` 并返回期望与实际摘要；`sha256` 为 `null` 的变体在命令层直接拒绝。
+  6. 安装状态以 `model_files` 行为准（`installed_at` / `verified_at` 由 SQL 生成）；删除变体同时删文件与行。推理运行时不在模型目录内，因此不会被误删。
+  7. 取消 = 保留 `.part` 的暂停，下次 `download_model` 接着下。不另设 pause/resume 命令，避免两条状态机。
+  8. 进度用 `model-download-progress` 事件（每 256 KiB 一次），前端 store 不做定时器推算。
+  9. 取消与失败必须可区分：`download_model` 拒绝 `DownloadFailure { kind: cancelled | failed | rejected, message }`，前端按 `kind` 显示「已暂停 · 可续传」（`.part` 与最后字节数保留）或「下载失败」。不用错误文案匹配来判断，也不把取消当成失败。
+  10. 只安装单文件变体：`DownloadRequest.files` 为完整文件列表，`len() != 1` 在传输前拒绝，避免只下第一个文件就写入 `model_files` 行。
+- **影响**：下载需要真实网络；本机到 `huggingface.co` 超时，实际拉取未验证（见 `TEST_REPORT.md` §13）。下载队列、限速、分片并发未实现。
+- **替代方案（未采用）**：`reqwest`（async + tokio，功能过剩）；`tauri-plugin-http`（大文件流经前端，内存与可靠性更差）；shell 调 `curl`（跨平台与错误处理不可控）。

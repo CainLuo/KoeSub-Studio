@@ -1,8 +1,8 @@
 # TASKS
 
 > 更新时间：2026-11-28
-> 当前阶段：**Phase 2 — 设备检测与持久化（设备检测、SQLite、原生文件选择均已完成）**
-> 阶段状态：**NEEDS_REVIEW**（实现完整，等待人工点击验收；macOS 实机已验证检测、持久化与启动）
+> 当前阶段：**Phase 3 — 模型管理器后端（下载 / SHA-256 / 续传 / 卸载已完成）**
+> 阶段状态：**IN_PROGRESS**（Phase 2 实现完整待人工验收；Phase 3 代码与本地测试完成，真实网络拉取未验证）
 
 ## 0. 最新结论（2026-11-27 合规审查）
 
@@ -52,6 +52,16 @@
 - 验证：`cargo test --lib` 15 passed（含 4 项路径校验）；`cargo build --lib` 退出码 0（插件注册、能力声明通过校验）；`npx tsc -b` 退出码 0；`npm run build` 退出码 0；桌面壳重启日志无 panic 与权限错误。详见 `TEST_REPORT.md` §12。
 - 未验证：桌面窗口内的选择器打开/取消未由自动化驱动（不对真实窗口做合成输入），需人工点击一次。
 
+### 0.5 模型下载器落地（2026-11-28，Phase 3）
+
+- `src-tauri/src/downloads.rs`：流式下载 + `Range` 续传（206 追加 / 200 重写 / 416 直接校验），`.part` 校验通过后 `rename` 原子落盘；SHA-256 不匹配删临时文件并报告期望与实际摘要。依赖 `ureq`（rustls）与 `sha2`。
+- 命令：`download_model`、`cancel_download`（保留 `.part`，即暂停）、`list_model_files`、`remove_model_files`；`DownloadRegistry` 阻止同一变体并发下载；磁盘预留 512 MB 预检；文件名禁止 `/`、`\`、`..`。
+- 前端：`src/services/modelService.ts` 桥接与 `model-download-progress` 事件；`modelStore.hydrate()` 从 `model_files` 读取安装状态，`downloads` 保存真实字节进度；卡片与详情显示进度、校验中、取消、重试、失败原因。
+- 决策与替代方案记入 `DECISIONS.md` ADR-019。
+- 取消语义修正：`download_model` 以 `DownloadFailure { kind, message }`（`cancelled` / `failed` / `rejected`）拒绝；取消保留 `.part` 与最后字节数，界面显示「已暂停 · 可继续」，只有真错误才显示失败。多文件变体（`files.len() > 1`）在传输前拒绝，不再出现只下第一个文件就标成已安装。
+- 验证：`cargo test --lib` 25 passed（下载 5 项 + `model_files` 2 项 + `model_commands` 3 项，均用本地 HTTP 服务端验证）；`tsc -b` / `npm run build` 退出码 0；桌面壳日志 `loaded model files from sqlite count=0`。详见 `TEST_REPORT.md` §13。
+- 阻塞：本机无法访问 `huggingface.co`（`curl` 同样超时），真实模型未下载，Phase 3 退出标准未达成。
+
 ## 1. 当前完成位置
 
 Phase 1 全部子任务已完成：
@@ -94,10 +104,10 @@ Phase 1 全部子任务已完成：
 ## 3. 尚未完成 / 已知限制
 
 - 真实 ASR、VAD、对齐、翻译均未实现（按计划属于 Phase 4–9）。
-- 模型下载器、实验室推理引擎均未实现，界面显示 `NOT_IMPLEMENTED`。
+- 模型下载器已实现（`download_model`），但**真实模型拉取未验证**：本机到 `huggingface.co` 超时；实验室推理引擎仍未实现，运行返回 `Missing runtime dependency`。
 - 设备检测只有 macOS 实机验证；Windows 探测分支编译通过但未在 Windows 运行。
 - 原生文件选择已接入（文件与目录），但未做人工点击验收：选择器在真实窗口中打开/取消需要人工确认一次。
-- 项目与字幕已写入 SQLite；模型安装状态、设置页设置、测试记录仍只在内存 / `localStorage`（`settings` / `test_runs` / `model_files` 表已建但未接入命令）。
+- 项目、字幕、模型安装记录均已写入 SQLite；设置页设置仍在 `localStorage`，测试记录仍在内存（`settings` / `test_runs` 表已建但未接入命令）。
 - 导出使用浏览器下载，不是原生保存对话框。
 - 无自动化测试套件（Vitest / Playwright 尚未引入）。
 - macOS 公证、Windows 代码签名、自动更新未开始。
@@ -111,17 +121,10 @@ Phase 1 全部子任务已完成：
 ## 5. 下一次启动第一件事
 
 0. **P0 数据诚实纠偏** —— 已于 2026-11-27 完成，见 §0.1。
-1. 按 ADR-014 执行 **Phase 2A：真实模型下载**：
-   - 在 `src-tauri` 增加 `download_model` / `cancel_download` 命令，流式写入 `.part`，支持 Range 续传；
-   - 下载完成后校验 SHA-256，失败必须删除临时文件并报错；
-   - 前端用 Tauri 事件显示真实进度，替换 `modelStore` 的模拟定时器；
-   - 首个验证目标：`Qwen3-4B-Q4_K_M.gguf`（2.33 GiB，SHA-256 已写入目录）。
-2. **Phase 2B：llama.cpp 本地翻译纵切**：
-   - 选择随包分发或首次运行下载的 llama.cpp 运行时；
-   - 用真实 Qwen3-4B 生成一条字幕的中文译文，记录耗时与内存；
-   - 运行时缺失时返回 `Missing runtime dependency`，不回退远程。
-3. **Phase 2 已完成**：设备检测、SQLite 持久化、原生文件选择均已落地（ADR-016/017/018）；剩 `settings` / `test_runs` / `model_files` 命令接入（Phase 3–4 随模型管理器与测试中心做）。
-4. 清理剩余未验证的模型来源：没有可核对 SHA-256 的条目必须标记「来源待验证」并禁止下载。
+1. **在有网络的环境里真实下载一次** `Qwen3-4B-Q4_K_M.gguf`（2.33 GiB，SHA-256 已核对），确认进程内进度事件、重启后 `model_files` 行与界面状态一致；本机到 `huggingface.co` 超时，这一步未能完成。
+2. **Phase 4：模型测试中心后端**：把 `test_runs` 表接入命令，用已下载权重跑真实兼容性或推理测试，结果以 `dataSource: "engine"` 写入；引擎缺失仍返回 `Missing runtime dependency`。
+3. **Phase 9：llama.cpp 本地翻译纵切**（依赖已下载的 Qwen3-4B）：选择随包分发或首次运行的运行时，用真实模型生成一条字幕译文并记录耗时与内存，不回退远程。
+4. 清理剩余未验证的模型来源：没有可核对 SHA-256 的条目必须标记「来源待验证」并禁止下载（当前除 Qwen3-4B 外全部如此）。
 
 ## 6. 禁止事项提醒
 

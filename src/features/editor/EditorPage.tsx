@@ -75,7 +75,7 @@ export function EditorPage() {
     pushToast({
       tone: "good",
       title: "项目已保存",
-      description: "Phase 1 使用内存状态；Phase 2 将写入 SQLite 并支持断点恢复。",
+      description: "字幕改动已自动写入本地数据库（300 ms 合并）；撤销历史仍只保留在本次会话。",
     });
   };
 

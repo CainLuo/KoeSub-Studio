@@ -2,6 +2,30 @@
 
 所有重要变更记录在此。格式参考 Keep a Changelog，版本遵循语义化版本。
 
+## [Unreleased] — 2026-11-28（Phase 3 模型下载器）
+
+### 新增
+
+- `src-tauri/src/downloads.rs`：流式下载，支持 HTTP `Range` 续传（206 追加、200 从头重写、416 直接校验），边下边写 `.part`，完成后按 SHA-256 校验再 `rename` 原子落盘；不匹配删除 `.part` 并同时报告期望与实际摘要。
+- 依赖 `ureq`（rustls）与 `sha2`；下载在 blocking 线程池执行，进度经 `model-download-progress` 事件推送（每 256 KiB 一次），不轮询、不伪造。
+- 命令：`download_model`（开始/续传）、`cancel_download`（保留 `.part`）、`list_model_files`、`remove_model_files`；`DownloadRegistry` 阻止同一变体重复下载。
+- `modelStore.hydrate()` 从 `model_files` 读取安装状态；`downloads` 保留真实字节进度；新增 `downloadVariant` / `cancelVariantDownload` / `uninstallVariant`。
+- 磁盘空间预检：目标挂载点可用空间不足「模型大小 + 512 MB」时直接拒绝，不写半个文件。
+- 路径防护：文件名不得包含 `/`、`\` 或 `..`；模型目录支持 `~` 展开并要求绝对路径。
+
+### 变更
+
+- 取消不再算失败：`download_model` 以 `DownloadFailure { kind, message }` 拒绝（`cancelled` / `failed` / `rejected`），`cancel_download` 保留 `.part` 与最后上报的字节数；卡片与详情把取消显示为「已暂停 · 可继续」并提供「继续下载」，只有真错误才显示「上次下载失败」。
+- 多文件变体在命令层拒绝：`DownloadRequest.fileName` 改为 `files: string[]`，`files.len() > 1` 时在传输前直接报错，不再只下第一个文件就写安装记录。
+- 模型中心横幅、模型卡片与版本详情改为显示真实下载状态（进度、校验中、取消、重试、失败原因）；`installed` 只来自 `model_files` 行。
+- `ModelVariant` 移除 `downloadState` / `downloadProgress`，进度统一放在 store 的 `downloads`，避免两份状态漂移。
+- 设置页「模型占用」与侧边栏占用改为按已验证的安装记录统计。
+
+### 未完成
+
+- 下载队列、限速与分片并发（Phase 3 文档中的可选范围）未实现。
+- 真实模型未在本机下载：`huggingface.co` 从本机不可达（`curl` 超时），网络检查测试保留为 `--ignored`。
+
 ## [Unreleased] — 2026-11-28（Phase 2 原生文件选择）
 
 ### 新增

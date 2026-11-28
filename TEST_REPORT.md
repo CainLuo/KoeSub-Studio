@@ -368,3 +368,57 @@ INFO koesub_studio_lib::project_commands: loaded projects from sqlite count=0
 - 失败分支：不存在 → 「这个路径上没有文件，可能已被移动、重命名或删除，请重新选择。」；是目录 → 「选中的是目录而不是文件，请选择具体的视频或音频文件。」；命令异常 → 显示后端原文。三种情况都不创建项目、不写数据库，弹窗保持打开。
 - 单元测试覆盖：存在文件（`exists && isFile`）、目录（`exists && !isFile`）、缺失路径（`exists: false`，不是错误）、空白路径（视为不存在）。
 - **未验证**：表单内的错误提示渲染未在界面中实际触发（浏览器预览无法选文件，桌面窗口不做合成输入）；需要人工选择后删掉文件再提交一次确认。
+
+## 13. Phase 3 — 模型下载器（2026-11-28）
+
+### 13.1 检查
+
+| 检查项 | 命令 | 结果 |
+| --- | --- | --- |
+| Rust 单元测试 | `cargo test --lib` | 通过，24 passed |
+| 下载器（本地 HTTP 服务端） | `downloads::tests` | 5 passed：完整下载+校验+原子移动、续传、服务器忽略 Range、校验失败清理、取消保留 `.part` |
+| 安装记录 | `db::model_files::tests` | 2 passed：重复写入不重复行且保留安装时间、按变体删除 |
+| 命令层防护 | `model_commands::tests` | 2 passed：文件名拒绝 `/`、`\`、`..`；大小格式化 |
+| TypeScript | `npx tsc -b` | 退出码 0 |
+| 前端构建 | `npm run build` | 退出码 0，`index-D1w1shRW.js` 473.68 kB（gzip 143.23 kB） |
+| 桌面壳 | `npm run tauri:dev` | 启动无 panic；日志 `loaded model files from sqlite count=0`（StrictMode 下成对出现），说明前端真实调用了 `list_model_files` |
+| 浏览器预览 | `#/models` | 横幅「浏览器预览无法管理模型：…」；10 个变体均「未安装」，下载按钮 `disabled`；Qwen3-4B 无「来源待核对」而其余 5 个模型有此标记 |
+
+### 13.2 下载机制（由本地 HTTP 服务端验证）
+
+- 完整下载：300 KB 服务端 → `.part` 边写边报进度 → 校验 → `rename`；结束时 `.part` 不存在，文件内容与服务器一致，返回的摘要等于实测摘要。
+- 续传：预置 50 KB `.part`，首个请求带 `Range: bytes=50000-`（断言在服务端记录里），最终文件完整且未重复写入。
+- 服务器忽略 Range：返回 200 全量时必须截断重写，最终文件长度等于原文件（不是 40 KB + 全量）。
+- 校验失败：错误摘要 → `DownloadError::Checksum`，`.part` 与目标文件都不存在。
+- 取消：标志已置位 → `DownloadError::Cancelled`，目标文件不存在，`.part` 保留供续传。
+
+### 13.3 真实网络（未通过）
+
+```text
+curl -I https://huggingface.co/   -> Connection timed out after 12006 ms
+curl -I https://example.com/      -> 200
+cargo test --lib --ignored network -> FAILED: Unable to connect ... connection timed out
+```
+
+- 本机到 `huggingface.co` 不可达，因此 `network_real_source_supports_range_resume`（真实拉取几 MB 后取消并续传）无法验证，保留为 `--ignored`。
+- 同一环境下应用内点击「下载」会得到「无法连接下载地址（…）。请检查网络、代理或防火墙设置，然后重试。」，`model_files` 不会写入，目标路径不会留下文件。
+- **未验证**：2.33 GiB 全量下载、进程内真实进度事件、重启后安装状态保留（真实下载路径）。
+
+### 13.4 取消与多文件变体（2026-11-28 修正）
+
+| 检查项 | 命令 | 结果 |
+| --- | --- | --- |
+| Rust 单元测试 | `cargo test --lib` | 通过，25 passed / 1 ignored（新增 `refuses_variants_made_of_several_files`） |
+| TypeScript | `npx tsc -b` | 退出码 0 |
+| 前端构建 | `npm run build` | 退出码 0，`index-DLXmvWx9.js` 474.62 kB（gzip 143.49 kB） |
+
+- 取消路径：`DownloadError::Cancelled` → `DownloadFailure { kind: "cancelled" }`，事件里带最后上报的 `downloaded` / `total`（此前固定发 0，进度会被清零）；前端 `modelStore` 据此把状态设为 `cancelled` 且不抛错误、不弹失败 toast，卡片与详情显示「已暂停 · 可继续」而不是「上次下载失败」。
+- 多文件变体：`DownloadRequest.fileName` 改为 `files: string[]`；0 个文件 → 「缺少模型文件名。」，≥2 个 → 「这个变体包含 N 个文件，下载器目前只支持单文件变体，因此没有下载任何文件。」，两者都是 `kind: "rejected"`，传输前返回，不产生 `.part`，不写 `model_files`。
+- 单元测试覆盖：单文件返回文件名；空列表被拒绝；三文件变体被拒绝且错误信息包含文件数；路径注入与大小格式化原有 2 项仍通过。
+- **未验证**：界面内实际点击「取消」后的暂停文案与「继续下载」按钮未由自动化驱动（不做合成输入）；续传行为仍由 `downloads::tests::resumes_from_the_partial_file` 覆盖。
+
+### 13.5 未覆盖
+
+- 界面内点击「下载 / 取消 / 删除」的真实链路：需要人工在桌面窗口操作（不做合成输入）。
+- 下载队列、限速、分片并发（本 Phase 未实现）。
+- Windows / Linux 上的取消与续传；磁盘不足分支（逻辑存在，未构造）。

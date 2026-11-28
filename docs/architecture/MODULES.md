@@ -50,10 +50,11 @@ features ─► store ─► domain
 - `addProject` 不切换 activeProject（ADR-006）。
 
 ### `modelStore`
-- 只有内存中的模型目录与测试历史，没有下载定时器、假进度或假安装。
-- `removeVariant` / `setDefaultVariant` 只修改目录；安装必须等 `download_model`。
+- 模型目录 + 真实安装状态：`hydrate()` 调用 `list_model_files`，只有存在 `model_files` 行的变体才 `installed: true`（ADR-019）。
+- `downloads` 保存 `model-download-progress` 推送的真实字节进度；没有下载定时器或推算进度。
+- `downloadVariant` / `cancelVariantDownload` / `uninstallVariant` 走 Rust 命令并重新 hydrate；`storage` 区分 `loading / ready / unavailable / error`。
 - `addTestRun` 头插并限制历史长度；没有测量结果的运行不得写入。
-- 后续替换：下载进度来自 Rust 事件，安装状态来自磁盘，测试记录来自 SQLite。
+- 后续：测试记录来自 SQLite（`test_runs`，Phase 4）。
 
 ## 5. 服务层 `src/services/`
 
@@ -62,6 +63,7 @@ features ─► store ─► domain
 | `labService.ts` | 实验室引擎占位：只记录已知事实并抛出 `EngineUnavailableError` | 不得生成 `TestRun` 或任何指标 |
 | `systemService.ts` | 调用 `get_hardware_profile` 并映射契约；浏览器内抛 `HardwareProbeUnavailableError`；另导出 WebView 报告的逻辑核心数 | 不得填写型号、内存、GPU 或加速后端；未报告字段保持 `null` |
 | `projectService.ts` | 项目与字幕的 SQLite 命令桥：`list_projects`、`create_project`、`load_project_cues`、`save_project_cues` | 浏览器内抛 `PersistenceUnavailableError`，不假装已保存 |
+| `modelService.ts` | 模型命令桥：`download_model`、`cancel_download`、`list_model_files`、`remove_model_files` 与 `model-download-progress` 事件 | 浏览器内抛 `ModelServiceUnavailableError`；进度只来自后端事件，不推算 |
 | `dialogService.ts` | 原生文件/目录选择：`pickMediaFile`（视频/音频过滤）、`pickDirectory`、`canPickFiles` | 只返回路径，不读取或复制文件；取消返回 `null`，浏览器内抛 `FilePickerUnavailableError`；权限仅 `dialog:allow-open`（ADR-018） |
 | `mediaService.ts` | 调用 `inspect_media_path` 校验路径存在且为文件 | 浏览器内抛 `MediaProbeUnavailableError`；`exists` / `isFile` 直接来自 `fs::metadata`，不推测 |
 | `desktopBridge.ts` | 检测 Tauri 环境并调用 `get_build_info` | 浏览器返回 `null`，不伪造 |

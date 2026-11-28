@@ -6,6 +6,7 @@
 //! rewriting an existing database.
 
 pub mod cues;
+pub mod model_files;
 pub mod projects;
 
 use std::path::Path;

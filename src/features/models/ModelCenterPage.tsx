@@ -31,6 +31,7 @@ import { Switch, Tabs } from "@/components/ui/Tabs";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { ModelCard } from "@/features/models/ModelCard";
 import { ModelDetailModal } from "@/features/models/ModelDetailModal";
+import { cn } from "@/lib/cn";
 
 type CategoryFilter = "all" | ModelCategory;
 
@@ -43,7 +44,9 @@ const availableRuntimes = (Object.keys(platformRuntimeAvailability) as RuntimeBa
 export function ModelCenterPage() {
   const navigate = useNavigate();
   const models = useModelStore((state) => state.models);
-  const removeVariant = useModelStore((state) => state.removeVariant);
+  const uninstallVariant = useModelStore((state) => state.uninstallVariant);
+  const storage = useModelStore((state) => state.storage);
+  const storageError = useModelStore((state) => state.storageError);
   const settings = useAppStore((state) => state.settings);
   const pushToast = useAppStore((state) => state.pushToast);
   const [query, setQuery] = useState("");
@@ -99,12 +102,26 @@ export function ModelCenterPage() {
     ? models.find((model) => model.id === deleteTargetId) ?? null
     : null;
 
-  const confirmDeleteAll = () => {
+  const confirmDeleteAll = async () => {
     if (!deleteTarget) return;
-    for (const variant of deleteTarget.variants) {
-      if (variant.installed) removeVariant(deleteTarget.id, variant.id);
-    }
+    const installed = deleteTarget.variants.filter((variant) => variant.installed);
     setDeleteTargetId(null);
+    try {
+      for (const variant of installed) {
+        await uninstallVariant(deleteTarget.id, variant.id, settings.modelDirectory);
+      }
+      pushToast({
+        tone: "good",
+        title: "模型文件已删除",
+        description: `${deleteTarget.name} · 本地空间已释放。`,
+      });
+    } catch (error) {
+      pushToast({
+        tone: "bad",
+        title: "删除失败",
+        description: error instanceof Error ? error.message : String(error),
+      });
+    }
   };
 
   return (
@@ -135,11 +152,35 @@ export function ModelCenterPage() {
         }
       />
 
-      <div className="flex items-center gap-2.5 rounded-[10px] border border-warn/20 bg-warn/[0.045] px-3.5 py-2.5">
-        <Puzzle size={14} className="shrink-0 text-warn" />
+      <div
+        className={cn(
+          "flex items-center gap-2.5 rounded-[10px] border px-3.5 py-2.5",
+          storage === "ready" ? "border-line bg-panel-2/50" : "border-warn/20 bg-warn/[0.045]",
+        )}
+      >
+        {storage === "ready" ? (
+          <CheckCircle2 size={14} className="shrink-0 text-good" />
+        ) : (
+          <Puzzle size={14} className="shrink-0 text-warn" />
+        )}
         <p className="flex-1 text-[11px] leading-relaxed text-ink-2">
-          <span className="font-medium text-warn">下载器未实现：</span>
-          模型目录为静态元数据，下载、SHA-256 校验与断点续传将在 Phase 2 接入 Rust 后端；在此之前下载按钮保持禁用。
+          {storage === "ready" ? (
+            <>
+              <span className="font-medium text-good">下载器已接入：</span>
+              权重下载到 {settings.modelDirectory}，完成后按目录中的 SHA-256 校验再原子落盘；来源未核对的变体仍禁用下载。
+            </>
+          ) : (
+            <>
+              <span className="font-medium text-warn">
+                {storage === "loading"
+                  ? "正在读取模型文件…"
+                  : storage === "unavailable"
+                    ? "浏览器预览无法管理模型："
+                    : "模型文件读取失败："}
+              </span>
+              {storageError ?? "模型安装状态来自本地数据库。"}
+            </>
+          )}
         </p>
         <div className="hidden items-center gap-2 text-[10px] text-ink-3 sm:flex">
           <Database size={11} />
@@ -205,7 +246,13 @@ export function ModelCenterPage() {
           <Button
             size="sm"
             variant="ghost"
-            onClick={() => pushToast({ tone: "info", title: "在线模型目录", description: "Phase 2 将从远程目录同步版本与校验信息。" })}
+            onClick={() =>
+              pushToast({
+                tone: "info",
+                title: "在线模型目录尚未实现",
+                description: "当前目录来自应用内置的元数据；远程同步需要可核对的签名清单。",
+              })
+            }
           >
             检查更新
           </Button>
@@ -282,7 +329,7 @@ export function ModelCenterPage() {
         footer={
           <>
             <Button variant="ghost" onClick={() => setDeleteTargetId(null)}>取消</Button>
-            <Button variant="danger" icon={<Trash2 size={12} />} onClick={confirmDeleteAll}>
+            <Button variant="danger" icon={<Trash2 size={12} />} onClick={() => void confirmDeleteAll()}>
               删除已安装文件
             </Button>
           </>

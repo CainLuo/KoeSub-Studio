@@ -11,6 +11,7 @@ import { EditorPage } from "@/features/editor/EditorPage";
 import { SettingsPage } from "@/features/settings/SettingsPage";
 import { NotFoundPage } from "@/features/system/NotFoundPage";
 import { useAppStore } from "@/store/appStore";
+import { useModelStore } from "@/store/modelStore";
 import { useProjectStore } from "@/store/projectStore";
 import { useSystemStore } from "@/store/systemStore";
 
@@ -18,6 +19,7 @@ export function App() {
   const settings = useAppStore((state) => state.settings);
   const detectHardware = useSystemStore((state) => state.detect);
   const hydrateProjects = useProjectStore((state) => state.hydrate);
+  const hydrateModels = useModelStore((state) => state.hydrate);
 
   // Probe once per launch; the store reports why detection is unavailable
   // instead of falling back to a cached or invented profile.
@@ -30,6 +32,12 @@ export function App() {
   useEffect(() => {
     void hydrateProjects();
   }, [hydrateProjects]);
+
+  // Installed model state comes from `model_files` rows, i.e. from files that
+  // were downloaded and hashed on this machine.
+  useEffect(() => {
+    void hydrateModels();
+  }, [hydrateModels]);
 
   useEffect(() => {
     const root = document.documentElement;

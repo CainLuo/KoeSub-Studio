@@ -2,8 +2,10 @@ use serde::Serialize;
 use tauri::Manager;
 
 mod db;
+mod downloads;
 mod hardware;
 mod media;
+mod model_commands;
 mod project_commands;
 
 /// Compile-time build facts exposed to the UI.
@@ -73,6 +75,8 @@ pub fn run() {
         // Native file picker. The UI may only *open* a dialog: the capability
         // file grants `dialog:allow-open` and nothing wider (ADR-012).
         .plugin(tauri_plugin_dialog::init())
+        // Tracks in-flight model downloads so cancel reaches the worker.
+        .manage(model_commands::DownloadRegistry::default())
         .setup(|app| {
             // The database is opened once per launch. A failure is recorded and
             // surfaced to the UI instead of blocking startup or faking writes.
@@ -106,7 +110,11 @@ pub fn run() {
             project_commands::create_project,
             project_commands::load_project_cues,
             project_commands::save_project_cues,
-            media::inspect_media_path
+            media::inspect_media_path,
+            model_commands::download_model,
+            model_commands::cancel_download,
+            model_commands::list_model_files,
+            model_commands::remove_model_files
         ])
         .run(tauri::generate_context!())
         .expect("error while running the KoeSub Studio shell");

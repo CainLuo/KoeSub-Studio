@@ -16,7 +16,11 @@ import { formatBytes } from "@/lib/format";
 import { Panel } from "@/components/ui/Panel";
 import { Badge } from "@/components/ui/Badge";
 import { Button, IconButton } from "@/components/ui/Button";
+import { Progress } from "@/components/ui/Progress";
 import { CompatibilityBadge } from "@/components/domain/StatusBadges";
+import { useModelStore, downloadKey } from "@/store/modelStore";
+import { useAppStore } from "@/store/appStore";
+import { canManageModelFiles } from "@/services/modelService";
 import { cn } from "@/lib/cn";
 
 const categoryIcon: Record<ModelCategory, typeof Mic> = {
@@ -37,6 +41,12 @@ export function ModelCard({
   onRequestDelete: () => void;
 }) {
   const navigate = useNavigate();
+  const downloads = useModelStore((state) => state.downloads);
+  const startDownload = useModelStore((state) => state.downloadVariant);
+  const cancelDownloadTask = useModelStore((state) => state.cancelVariantDownload);
+  const modelDirectory = useAppStore((state) => state.settings.modelDirectory);
+  const pushToast = useAppStore((state) => state.pushToast);
+  const desktop = canManageModelFiles();
 
   const defaultVariant =
     model.variants.find((variant) => variant.id === model.defaultVariantId) ?? model.variants[0];
@@ -45,6 +55,25 @@ export function ModelCard({
     .reduce((sum, variant) => sum + variant.sizeBytes, 0);
   const hasUnverifiedSource = model.variants.some((variant) => variant.sha256 === null);
   const Icon = categoryIcon[model.category];
+  const download = defaultVariant
+    ? downloads[downloadKey(model.id, defaultVariant.id)]
+    : undefined;
+  const busy = download?.state === "downloading" || download?.state === "verifying";
+  const percent =
+    download && download.total > 0
+      ? Math.min(100, Math.round((download.downloaded / download.total) * 100))
+      : 0;
+
+  const handleDownload = () => {
+    if (!defaultVariant) return;
+    void startDownload(model.id, defaultVariant.id, modelDirectory).catch((error: unknown) => {
+      pushToast({
+        tone: "bad",
+        title: "下载失败",
+        description: error instanceof Error ? error.message : String(error),
+      });
+    });
+  };
 
   return (
     <Panel className="flex flex-col overflow-hidden transition-colors duration-200 hover:border-line-strong">
@@ -125,8 +154,25 @@ export function ModelCard({
           </button>
         ))}
       </div>
+      {busy && download && (
+        <div className="px-3.5 pt-2">
+          <Progress value={percent} tone="accent" />
+          <p className="mt-1 text-[9.5px] text-ink-3">
+            {download.state === "verifying"
+              ? "正在校验 SHA-256…"
+              : `下载中 ${percent}% · ${formatBytes(download.downloaded)} / ${formatBytes(download.total)}`}
+          </p>
+        </div>
+      )}
       <p className="px-3.5 pt-1.5 text-[9.5px] text-ink-3">
-        下载器未实现（Phase 2）{hasUnverifiedSource ? " · 部分来源与 SHA-256 待核对" : ""}
+        {!desktop
+          ? "浏览器预览不下载模型；请在桌面应用中管理。"
+          : download?.state === "failed"
+            ? "上次下载失败，可重试。"
+            : download?.state === "cancelled"
+              ? `已暂停 · 已下载 ${formatBytes(download.downloaded)} / ${formatBytes(download.total)}，可继续。`
+              : `模型保存在 ${modelDirectory}`}
+        {hasUnverifiedSource ? " · 部分来源与 SHA-256 待核对" : ""}
       </p>
 
       <div className="mt-auto flex items-center gap-1.5 px-3.5 py-3">
@@ -151,15 +197,37 @@ export function ModelCard({
             <IconButton label={`删除 ${model.name} 的模型文件`} onClick={onRequestDelete}>
               <Trash2 size={12} />
             </IconButton>
+          ) : busy ? (
+            <Button
+              size="xs"
+              variant="ghost"
+              onClick={() => {
+                if (!defaultVariant) return;
+                void cancelDownloadTask(model.id, defaultVariant.id);
+              }}
+            >
+              取消
+            </Button>
           ) : (
             <Button
               size="xs"
               variant="subtle"
               icon={<Download size={11} />}
-              disabled
-              title="NOT_IMPLEMENTED：download_model 命令将在 Phase 2 接入"
+              disabled={!desktop || !defaultVariant || defaultVariant.sha256 === null}
+              title={
+                !desktop
+                  ? "浏览器预览不下载模型"
+                  : defaultVariant?.sha256 === null
+                    ? "来源与 SHA-256 未核对，下载保持禁用"
+                    : `下载到 ${modelDirectory}`
+              }
+              onClick={handleDownload}
             >
-              下载
+              {download?.state === "failed"
+                ? "重试下载"
+                : download?.state === "cancelled"
+                  ? "继续下载"
+                  : "下载"}
             </Button>
           )}
         </div>

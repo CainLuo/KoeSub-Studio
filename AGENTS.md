@@ -24,9 +24,9 @@ KoeSub Studio 是一个跨平台、本地优先的 AI 日语双语字幕工作�
 
 ## 2. 当前阶段
 
-**Phase 1 — UI Preview：`NEEDS_REVIEW`（等待人工验收）；Phase 2 — 设备检测与持久化：`NEEDS_REVIEW`（实现完成，等待人工点击验收）。**
+**Phase 1 — UI Preview：`NEEDS_REVIEW`（等待人工验收）；Phase 2 — 设备检测与持久化：`NEEDS_REVIEW`（实现完成，等待人工点击验收）；Phase 3 — 模型下载器：`IN_PROGRESS`（代码完成，真实网络拉取未验证）。**
 
-UI 骨架、设计系统与交互已完成并通过构建。Phase 2 已完成真实设备检测（`get_hardware_profile`）、SQLite 持久化（`src-tauri/src/db/`，项目与字幕）与原生文件选择（`tauri-plugin-dialog`，ADR-018）；仍没有模型下载器与推理引擎。
+UI 骨架、设计系统与交互已完成并通过构建。Phase 2 已完成真实设备检测（`get_hardware_profile`）、SQLite 持久化（`src-tauri/src/db/`，项目与字幕）与原生文件选择（`tauri-plugin-dialog`，ADR-018）。Phase 3 已完成模型下载器（`src-tauri/src/downloads.rs`：Range 续传、SHA-256、原子落盘，ADR-019）；仍没有推理引擎。
 
 - 未实现的功能在界面上显示 `NOT_IMPLEMENTED`，并提供真实失败原因。
 - 示例数据只存在于 `src/fixtures/`，默认不加载（需显式 `VITE_DEMO_FIXTURES=true`）。
@@ -98,4 +98,4 @@ npm run tauri:build  # 桌面打包
 
 ## 6. 下一阶段入口
 
-Phase 2 的设备检测（`src-tauri/src/hardware.rs`）、SQLite 持久化（`src-tauri/src/db/`、`projectService`、`projectStore.hydrate`）与原生文件选择（`tauri-plugin-dialog`，仅 `dialog:allow-open`）已完成；schema 变更只能追加迁移文件并记 ADR（ADR-017），新增 Tauri 权限必须显式声明并记 ADR（ADR-012/018）。下一步是 Phase 3 模型下载器。不要先做 ASR 命令行 PoC。
+Phase 2 的设备检测（`src-tauri/src/hardware.rs`）、SQLite 持久化（`src-tauri/src/db/`、`projectService`、`projectStore.hydrate`）与原生文件选择（`tauri-plugin-dialog`，仅 `dialog:allow-open`）已完成；Phase 3 的模型下载器（`src-tauri/src/downloads.rs`、`model_commands.rs`、`modelService`、`modelStore.hydrate`）已完成，安装状态以 `model_files` 行为准。schema 变更只能追加迁移文件并记 ADR（ADR-017），新增 Tauri 权限必须显式声明并记 ADR（ADR-012/018），新增依赖需记 ADR（ADR-019）。下一步是 Phase 4 模型测试中心后端。不要先做 ASR 命令行 PoC。

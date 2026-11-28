@@ -51,7 +51,7 @@ features  ──►  store  ──►  domain
 | `src/data/` | 模型目录（元数据，全部 `not_tested`） |
 | `src/fixtures/` | 示例项目/字幕/任务/测试历史，默认不加载（`VITE_DEMO_FIXTURES`） |
 | `src/store/` | 四个 zustand store，见下节 |
-| `src/services/` | `labService`（引擎未实现占位）、`systemService`（`get_hardware_profile` 调用与错误类型）、`projectService`（项目/字幕 SQLite 命令桥）、`desktopBridge`（Tauri 运行时判定） |
+| `src/services/` | `labService`（引擎未实现占位）、`systemService`（`get_hardware_profile`）、`projectService`（项目/字幕 SQLite 命令桥）、`modelService`（模型下载/取消/删除与进度事件）、`dialogService`（原生文件/目录选择）、`mediaService`（路径存在性校验）、`desktopBridge`（Tauri 运行时判定） |
 | `src/features/` | 页面及其私有子组件 |
 | `src/lib/` | `cn`、时间/字节格式化、JSON/文本下载 |
 | `src-tauri/` | Tauri 配置、Rust 入口、能力声明、图标 |
@@ -75,10 +75,11 @@ features  ──►  store  ──►  domain
 - 仅在 `VITE_DEMO_FIXTURES=true` 时加载示例项目/任务/字幕且完全不读写数据库（`activeProjectId` 为 `p-002`）
 - 拆分/合并/插入/删除都会重排 `order`
 
-### `modelStore`（内存）
+### `modelStore`（目录元数据 + 真实安装状态）
 
-- 模型目录（全部未安装，没有任何下载定时器或假进度）
-- `removeVariant` / `setDefaultVariant` 只修改内存目录
+- 启动 `hydrate()`：`list_model_files` → 只把有 `model_files` 行的变体标为 `installed`；数据库不可用时 `storage` 为 `unavailable` / `error` 并显示原因
+- `downloads` 保存后端推送的真实字节进度（`model-download-progress`），前端不做定时器推算
+- `downloadVariant` / `cancelVariantDownload` / `uninstallVariant` 调用 Rust 命令，完成后重新 `hydrate()`；取消保留 `.part`，下次自动续传
 - 测试记录 `testRuns` 默认为空，按时间倒序插入；只有真实引擎的测量结果才允许写入
 
 ### `systemStore`（内存，不持久化）
@@ -104,7 +105,7 @@ ModelLabPage
 | 条件 | errorSummary |
 | --- | --- |
 | 当前任何请求（引擎未接入） | `Missing runtime dependency: …`，不保存记录 |
-| 变体未安装（日志说明） | 同上，同时提示下载器未实现 |
+| 变体未安装（日志说明） | 同上，日志提示可在模型中心下载 |
 | 用户取消 | 抛出 `LabCancelledError`，不保存记录 |
 | Phase 4 起：运行时不在变体支持列表 | `Runtime mismatch: …` |
 

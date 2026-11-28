@@ -85,7 +85,7 @@ export async function runLabTest(
     "info",
     request.variant.installed
       ? `模型文件已安装：${request.variant.files.join(", ")}`
-      : "模型文件未安装（模型下载器尚未实现，download_model · Phase 2）",
+      : "模型文件未安装（可在模型中心下载后再测试）",
   );
 
   const error = new EngineUnavailableError(request.model.name, request.model.family);

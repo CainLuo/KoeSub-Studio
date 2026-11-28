@@ -62,9 +62,8 @@ export interface ModelVariant {
   /** Measured compatibility on the current device; unmeasured stays `not_tested`. */
   compatibility: CompatibilityStatus;
   compatibilityNote?: string;
+  /** True only when `model_files` holds a verified row for this variant. */
   installed: boolean;
-  downloadProgress?: number;
-  downloadState?: "idle" | "downloading" | "paused" | "verifying" | "failed";
 }
 
 export interface ModelRecord {

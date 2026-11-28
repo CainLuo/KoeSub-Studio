@@ -114,7 +114,7 @@
 
 ### 2.3 尚未实现（属后续 Phase，但需在此明确记账）
 
-FFmpeg/FFprobe、VAD、ASR、对齐、本地 llama.cpp 翻译、真实播放器与波形、模型下载器、引擎 Adapter trait、任务调度与断点恢复、三平台打包与签名。（原生文件/目录对话框已于 2026-11-28 实现，仅 `dialog:allow-open`，ADR-018。）
+FFmpeg/FFprobe、VAD、ASR、对齐、本地 llama.cpp 翻译、真实播放器与波形、引擎 Adapter trait、任务调度与断点恢复、三平台打包与签名。（原生文件/目录对话框已于 2026-11-28 实现，ADR-018；模型下载器已于 2026-11-28 实现，ADR-019。）
 
 ---
 
