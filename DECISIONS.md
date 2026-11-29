@@ -145,6 +145,22 @@
 - **影响**：新建项目必须在桌面应用中完成；Phase 11 的「另存为」需要另行申请 `dialog:allow-save` 与 fs 权限，不能复用本 ADR 的开放范围。
 - **替代方案（未采用）**：HTML `<input type="file">`（WebView 只给 `File` 对象，拿不到可持久化的绝对路径，且无法做原生目录选择）；`tauri-plugin-fs` + 手写路径输入（既不合规也不诚实）。
 
+## ADR-025：下载源可选「官方」或「国内镜像」，镜像只换传输
+
+- **背景**：运行时归档在 GitHub Releases、模型权重在 Hugging Face。本机实测 `huggingface.co` 直接超时、GitHub 时通时断，用户很可能卡在「下载不了」；应用此前只有原始地址。
+- **决策**：
+  1. 设置新增 `downloadSource: "official" | "mirror"`（默认 `official`）。来源只影响**从哪取**，不影响**取到什么**：两者都必须通过对目录里钉住的 SHA-256 才落盘或解压，镜像因此无法替换内容。
+  2. 运行时：`RuntimeAsset` 同时带 `url` 与 `mirror_url`（GitHub 归档经 `ghproxy.net` 代理）；`install_runtime(component_id, source)` 按来源选 URL，未知来源报错而不是退回官方源。
+  3. 模型：`src/domain/downloadSource.ts` 只把 `https://huggingface.co/…` 映射到 `https://hf-mirror.com/…`；其他地址原样返回，不为没验证过的地址编一个镜像。
+  4. 界面在两处暴露同一个设置：模型中心（作用于模型下载）与设置 → 基础运行环境（作用于运行时安装），切换即写入设置快照。
+  5. 镜像地址与版本一起写在代码里（不在运行时拼 URL）；换镜像要改代码并改 ADR，避免悄悄把一个不可信的域名塞进下载链路。
+- **实测（2026-11-29，同一台机器）**：
+  - `https://ghproxy.net/<github release url>`：macOS arm64 归档 16.2 MiB 完整下载，SHA-256 `4804463f…` 与官方一致；应用内安装路径（`install_runtime` + 摘要校验 + 解压 + `--version`）跑通（93.7s，代理较慢）。
+  - `https://hf-mirror.com/Qwen/Qwen3-4B-GGUF/resolve/main/Qwen3-4B-Q4_K_M.gguf`：302 到 xet CAS，带 `Range` 返回 206；应用内下载器的「取消 → 再续传」测试通过（4.02s）。
+  - 官方 Hugging Face 在本机仍超时、官方 GitHub 时通时断 —— 这正是需要镜像的原因。
+- **影响**：`AppSettings` 增加一个字段（设置是 JSON 快照，无迁移）；`install_runtime` 多一个参数；`modelStore.downloadVariant` 在发请求前重写 URL。`sha256` 未核对的变体仍然禁用，镜像不改变这一点。
+- **替代方案（未采用）**：自动探测或失败后自动切换（镜像失败会变成静默重试，用户不知道自己在用第三方代理）；把镜像域名做成可编辑设置（等于让用户把任意 URL 塞进下载链路）；只换模型不换运行时（运行时同样在 GitHub，卡住的原因一样）。
+
 ## ADR-024：基础运行环境由应用一键下载安装，不随包分发
 
 - **背景**：Phase 4/5 需要 llama.cpp（GGUF 推理）与 FFmpeg（音频管线）。此前实际上的做法等于让用户自己去 GitHub 找构建、解压、放到 PATH，或者在应用里手工指路径：模型已经有应用内下载器（ADR-019），运行时却没有，界面上的 `Missing runtime dependency` 因此长期无法消除。规格 §1327 也把「模型权重、FFmpeg 和大型推理运行时独立管理」写成要求。

@@ -2,7 +2,7 @@
 
 > 更新时间：2026-11-29
 > 当前阶段：**Phase 11 — 导出（单文件另存 + 批量目录已完成，格式选项未开始）**
-> 阶段状态：**IN_PROGRESS**（Phase 2/3 实现完整待人工验收；Phase 4 第一半已完成，推理适配器未接入；基础运行环境已可一键安装；Phase 11 剩 ASS / 纯文本 / CRLF）
+> 阶段状态：**IN_PROGRESS**（Phase 2/3 实现完整待人工验收；Phase 4 第一半已完成，推理适配器未接入；基础运行环境已可一键安装且支持国内镜像；Phase 11 剩 ASS / 纯文本 / CRLF）
 
 ## 0. 最新结论（2026-11-27 合规审查）
 
@@ -117,6 +117,15 @@
 - 真实验证：`cargo test --lib -- --ignored network_installs_the_pinned_llama_cpp_archive` 从 GitHub 下载 16.2 MiB 归档、SHA-256 与钉住值一致、解压后 `llama-server --version` 正常执行（7.19s）。
 - 未完成：FFmpeg 未进目录（官方不发 macOS 二进制、静态包是 GPL 构建，需要单独 ADR）；推理适配器仍未接入，实验室依旧报 `Missing runtime dependency`。
 
+### 0.12 下载源：官方 / 国内镜像（2026-11-29）
+
+- 设置新增 `downloadSource`（`official` 默认 / `mirror`）：镜像只换传输，两者都必须通过目录里钉住的 SHA-256，因此镜像无法替换内容（ADR-025）。
+- 运行时：`RuntimeAsset` 增加 `mirror_url`（GitHub 归档经 `ghproxy.net`）；`install_runtime(component_id, source)` 按来源选 URL，未知来源报错而不退回官方。
+- 模型：`src/domain/downloadSource.ts` 只把 `huggingface.co` 映射到 `hf-mirror.com`，其他地址原样返回；`modelStore.downloadVariant` 在发请求前重写。
+- 界面：模型中心与设置 → 基础运行环境各有一个「官方源 / 国内镜像」切换，写入同一份设置快照。
+- 真实镜像验证：`ghproxy.net` 下载的 16.2 MiB 归档摘要与官方一致，应用内安装跑通（93.7s）；`hf-mirror.com` 带 `Range` 返回 206，下载器取消→续传测试通过（4.02s）。官方 Hugging Face 在本机仍超时。
+- 未完成：镜像域名写在代码里（换镜像需改代码 + ADR）；尚未为 FFmpeg、whisper.cpp 提供镜像条目（它们还没有进目录）。
+
 ## 1. 当前完成位置
 
 Phase 1 全部子任务已完成：
@@ -160,7 +169,7 @@ Phase 1 全部子任务已完成：
 
 - 真实 ASR、VAD、对齐、翻译均未实现（按计划属于 Phase 4–9）；推理适配器是下一个卡点，运行时本身已可一键安装。
 - 基础运行环境：llama.cpp 已可一键安装（四个平台都钉了实测 SHA-256，macOS arm64 真实安装并执行过 `llama-server --version`）；FFmpeg 尚未进目录（官方不发 macOS 二进制，静态包是 GPL 构建，需单独 ADR）。
-- 模型下载器已实现（`download_model`），但**真实模型拉取未验证**：本机到 `huggingface.co` 超时；实验室推理引擎仍未实现，运行返回 `Missing runtime dependency`。
+- 模型下载器已实现（`download_model`），但**官方源的真实模型拉取未验证**：本机到 `huggingface.co` 超时；国内镜像（`hf-mirror.com`）实测可访问且支持 `Range`，2.33 GiB 整份下载仍未跑过。实验室推理适配器仍未实现，运行返回 `Missing runtime dependency`。
 - 设备检测只有 macOS 实机验证；Windows 探测分支编译通过但未在 Windows 运行。
 - 原生文件选择已接入（文件与目录），但未做人工点击验收：选择器在真实窗口中打开/取消需要人工确认一次。
 - 项目、字幕、模型安装记录、设置（ADR-020）与测试记录（ADR-022）均已写入 SQLite；但测试记录目前只有兼容性体检（`inspection`），`engine` 来源仍无实现。

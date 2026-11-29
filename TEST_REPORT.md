@@ -628,3 +628,34 @@ cargo test --lib --ignored network -> FAILED: Unable to connect ... connection t
 - 设置页「一键安装」按钮的真实点击与进度条渲染（M-21），不做合成输入。
 - 真实网络下半途取消后的续传（单测覆盖了取消语义、`.part` 保留与摘要不符的清理）。
 - FFmpeg 不在目录里：未见官方 macOS 二进制，常见静态包是 GPL 构建，需要单独的许可与来源 ADR。
+
+## 20. 下载源：官方 / 国内镜像（2026-11-29）
+
+环境：macOS 27.2.1 · Apple M2 Pro · 同一台机器（本机直连 `huggingface.co` 超时、GitHub 时通时断）。
+
+### 20.1 命令结果
+
+| 命令 | 结果 |
+| --- | --- |
+| `cargo test --lib` | **75 passed / 4 ignored**（新增 `runtimes` 2 项、`runtime_commands` 1 项、`downloadSource` 4 项、store 3 项） |
+| `cargo test --lib -- --ignored network_installs_the_same_archive_through_the_mirror` | **passed**（93.73s） |
+| `cargo test --lib -- --ignored network_mirror_supports_range_resume` | **passed**（4.02s） |
+| `npm test` | **11 文件 61 passed**（769 ms） |
+| `npx tsc -b` | 退出码 0 |
+| `npm run build` | 退出码 0（`index-BZPGunPk.js` 489.05 kB / gzip 147.18 kB） |
+
+### 20.2 实测记录
+
+| 检查 | 结果 |
+| --- | --- |
+| `ghproxy.net` 代理的 16.2 MiB 归档 | `shasum -a 256` = `4804463fe3…c15c48e4`，与官方归档逐字相同 |
+| 应用内镜像安装（下载 + 摘要校验 + 解压 + `--version`） | 通过，93.73s（代理比直连慢，但能下） |
+| `hf-mirror.com` 的 Qwen3-4B GGUF | 302 到 xet CAS，带 `Range: bytes=0-1023` 返回 206、1024 字节 |
+| 应用内下载器走镜像的取消→续传 | 通过（4.02s），`.part` 不被截断 |
+| `ghfast.top` | 403，未采用 |
+
+### 20.3 未覆盖
+
+- 模型权重（2.33 GiB）未整份下载；镜像路径的可信度由目录中的 SHA-256 保证，且下载完成后仍会比对。
+- 两个界面上的来源切换与真实点击（`TESTING.md` M-22）未做人工验收。
+- 镜像可用性随第三方服务变化；地址写在代码里，失效需发版修正。

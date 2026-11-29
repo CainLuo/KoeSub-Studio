@@ -1,6 +1,8 @@
 import { create } from "zustand";
 import type { ModelRecord, TestRun } from "@/domain/types";
 import { modelCatalog } from "@/data/modelCatalog";
+import { modelDownloadUrl } from "@/domain/downloadSource";
+import { useAppStore } from "@/store/appStore";
 import { demoFixturesEnabled, demoTestRuns } from "@/fixtures";
 import {
   clearTestRuns as clearStoredTestRuns,
@@ -162,7 +164,10 @@ export const useModelStore = create<ModelState>()((set, get) => ({
         category: model.category,
         directory,
         files: variant.files,
-        url: variant.downloadUrl,
+        url: modelDownloadUrl(
+          variant.downloadUrl,
+          useAppStore.getState().settings.downloadSource,
+        ),
         sizeBytes: variant.sizeBytes,
         sha256: variant.sha256,
       });

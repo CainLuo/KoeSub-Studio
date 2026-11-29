@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import type { RuntimeComponent } from "@/domain/types";
+import { useAppStore } from "@/store/appStore";
 import {
   canInstallRuntimes,
   cancelRuntimeInstall,
@@ -78,6 +79,7 @@ export const useRuntimeStore = create<RuntimeState>()((set, get) => ({
       componentErrors: { ...state.componentErrors, [componentId]: "" },
     }));
 
+    const source = useAppStore.getState().settings.downloadSource;
     const stopListening = await listenRuntimeProgress((event) => {
       if (event.componentId !== componentId) return;
       set({
@@ -90,7 +92,7 @@ export const useRuntimeStore = create<RuntimeState>()((set, get) => ({
     });
 
     try {
-      const installed = await installRuntime(componentId);
+      const installed = await installRuntime(componentId, source);
       set((state) => ({
         components: state.components.map((component) =>
           component.id === componentId ? installed : component,

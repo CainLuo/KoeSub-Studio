@@ -11,7 +11,7 @@
 | 目的 | 命令 | 说明 |
 | --- | --- | --- |
 | Rust 全部单元/集成测试 | `cd src-tauri && cargo test --lib` | 含命令层测试（`MockRuntime` 无窗口 App + 内存 SQLite + 本地 HTTP 服务端） |
-| 需要外部网络的测试 | `cd src-tauri && cargo test --lib -- --ignored network` | 从 GitHub 真实安装 llama.cpp 并执行 `llama-server --version`（本机可过）；Hugging Face Range 续传有网络才过 |
+| 需要外部网络的测试 | `cd src-tauri && cargo test --lib -- --ignored network` | 从 GitHub 真实安装 llama.cpp 并执行 `llama-server --version`（本机可过）；国内镜像的安装与 Range 续传也可过；官方 Hugging Face 续传需要能访问 huggingface.co |
 | 发布配置能否编译（不含 dev-dependencies） | `cd src-tauri && cargo build --lib` | 泛型命令、能力声明、插件注册 |
 | TypeScript 严格类型 | `npx tsc -b` | 0 错误才算通过 |
 | 前端生产构建 | `npm run build` | `tsc -b && vite build` |
@@ -63,6 +63,9 @@
 | A-36 | Rust · 运行时安装 | tar.gz 摊平包装目录并给二进制 `0o755`、zip 无包装目录、缺二进制拒绝且不留暂存与安装目录、`../x` 条目被拒且不越界、摘要不符无安装无归档、取消是 `cancelled` 且不落目录 | `runtime_commands::tests::*` |
 | A-37 | Rust · 运行时记录与视图 | 表往返、重复 upsert 不增行、`find`/`delete`；二进制齐全才算 `installed`、缺一个为 `missing`、无记录 `not_installed`、无平台构建 `unsupported` | `db::runtimes::tests::*`、`runtime_commands::tests::a_view_*` |
 | A-38 | 前端 · 运行时 | 浏览器 `listRuntimes` 抛 `RuntimeServiceUnavailableError`；`install_runtime` 传 `componentId`；取消与失败的 `kind` 可区分；进度事件名正确；store 的 `unavailable / ready / failed`、进度写入、取消文案、移除后回到 `not_installed` | `src/services/runtimeService.test.ts`、`src/store/runtimeStore.test.ts` |
+| A-39 | Rust · 下载源 | 每个运行时条目的镜像 URL 指向同名归档；`DownloadSource::parse` 接受 `official` / `mirror` / 空值并拒绝其他值；`InstallSpec` 按来源选 URL 且摘要不变 | `runtimes::tests::*`、`runtime_commands::tests::the_spec_follows_the_chosen_source` |
+| A-40 | 前端 · 下载源 | 官方源不改写地址；Hugging Face 映射到 `hf-mirror.com`；未知地址原样返回且 `hasMirror` 为 false；`modelStore` 在镜像下把镜像 URL（摘要不变）交给后端、官方下保持原地址；`runtimeStore` 把设置里的来源传给 `install_runtime` | `src/domain/downloadSource.test.ts`、`src/store/modelStore.test.ts`、`src/store/runtimeStore.test.ts` |
+| A-41 | Rust · 镜像（真实网络） | 通过 `ghproxy.net` 安装同一归档并通过钉住的摘要；`hf-mirror.com` 的取消→续传不截断 | `runtime_commands::tests::network_installs_the_same_archive_through_the_mirror`、`downloads::tests::network_mirror_supports_range_resume` |
 
 ### 1.1 待补自动化（B）
 
@@ -89,6 +92,7 @@
 | M-11 | 设置持久化 · 浏览器 | `npm run dev` 改主题 → 刷新 | 保留（浏览器预览存 localStorage，不写数据库） | 待人工 |
 | M-12 | 模型实验室 · 兼容性体检 | 桌面应用 → 实验室 → 选已安装变体 → 运行兼容性测试 | 日志逐条列出平台 / 安装记录 / 文件 / GGUF 头部 / 量化 / 内存 / 后端 / 推理运行时；历史新增一条「文件体检 · 失败」，失败原因说明缺运行时；所有推理指标为 `—` | 待人工 |
 | M-12b | 模型实验室 · 推理测试 | 同上，切到「推理测试」→ 选音频 → 运行 | 立即失败并返回 `Missing runtime dependency`；进度不冒进到 100%；历史不新增记录 | 待人工 |
+| M-22 | 下载源切换 | 模型中心切到「国内镜像」→ 下载一个已核对 SHA-256 的变体；再切回官方源 | 镜像下真实落盘且校验通过；界面显示的来源与设置一致；重启后选择保留；官方源不联网时失败会报真实网络错误而不是悄悄换成镜像 | 待人工 |
 | M-21 | 基础运行环境 · 一键安装 | 设置 → 基础运行环境 → 「一键安装」 | 进度按真实字节增长；完成后显示「已安装」、版本 `b12843`、占用与安装目录；再次打开应用仍是已安装；「移除」后目录消失且回到「未安装」；断网时显示真实失败原因，`runtimes/llama-cpp/*.part` 保留以便继续 | 待人工 |
 | M-20 | 字幕导出 · 批量目录 | 编辑器 → 导出字幕 → 切到「同一目录」→ 选择目录 → 填前缀（如 `EP01`）→ 导出 | 目录里出现 `EP01.japanese.srt` 等文件，内容与预览一致；同名文件已存在时先提示列出文件名，点「覆盖并导出」才写入；「取消」不动任何文件；前缀含 `/` 时输入框下方变红且导出按钮禁用 | 待人工 |
 | M-19 | 字幕导出 · 原生保存 | 编辑器 → 导出字幕 → 选一种变体 → 导出 | 弹系统保存对话框（默认名 `japanese.srt` 等）；选中位置后文件写入且内容与预览一致；取消不写文件、弹窗不关；toast 区分「已保存」与「已下载」 | 待人工 |

@@ -1,6 +1,6 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
-import type { RuntimeComponent } from "@/domain/types";
+import type { DownloadSource, RuntimeComponent } from "@/domain/types";
 
 /** Mirrors `ProgressPayload` in `src-tauri/src/runtime_commands.rs`. */
 export type RuntimeProgressStage = "downloading" | "verifying" | "installing";
@@ -79,11 +79,17 @@ export async function listRuntimes(): Promise<RuntimeComponent[]> {
 /**
  * Downloads, verifies and unpacks one runtime. Resolves only when the binaries
  * are on disk and recorded; rejects with `RuntimeInstallError` otherwise.
+ *
+ * `source` only chooses where the archive is fetched from; the digest in the
+ * catalogue is what the backend verifies either way.
  */
-export async function installRuntime(componentId: string): Promise<RuntimeComponent> {
+export async function installRuntime(
+  componentId: string,
+  source: DownloadSource,
+): Promise<RuntimeComponent> {
   assertDesktop();
   try {
-    return await invoke<RuntimeComponent>("install_runtime", { componentId });
+    return await invoke<RuntimeComponent>("install_runtime", { componentId, source });
   } catch (error) {
     throw toInstallError(error);
   }

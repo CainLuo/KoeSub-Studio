@@ -20,12 +20,37 @@ pub enum ArchiveKind {
     Zip,
 }
 
+/// Where an archive is fetched from. Both sources serve the same file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DownloadSource {
+    Official,
+    Mirror,
+}
+
+impl DownloadSource {
+    /// Parses what the UI sends; anything else is reported instead of being
+    /// silently treated as the official source.
+    pub fn parse(raw: &str) -> Result<Self, String> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "" | "official" => Ok(Self::Official),
+            "mirror" => Ok(Self::Mirror),
+            other => Err(format!(
+                "未知的下载源：{other}。可用：official（官方源）或 mirror（国内镜像）。"
+            )),
+        }
+    }
+}
+
 #[derive(Debug)]
 pub struct RuntimeAsset {
     /// `<std::env::consts::OS>-<std::env::consts::ARCH>`, e.g. `macos-aarch64`.
     pub platform: &'static str,
     pub file_name: &'static str,
+    /// Upstream release URL.
     pub url: &'static str,
+    /// Same archive through a China mirror proxy. Only the transport changes:
+    /// the digest above is what decides whether the bytes are the right ones.
+    pub mirror_url: &'static str,
     pub sha256: &'static str,
     pub size_bytes: u64,
     pub archive: ArchiveKind,
@@ -61,6 +86,7 @@ pub const COMPONENTS: &[RuntimeComponent] = &[RuntimeComponent {
             platform: "macos-aarch64",
             file_name: "llama-b12843-bin-macos-arm64.tar.gz",
             url: "https://github.com/ggml-org/llama.cpp/releases/download/b12843/llama-b12843-bin-macos-arm64.tar.gz",
+            mirror_url: "https://ghproxy.net/https://github.com/ggml-org/llama.cpp/releases/download/b12843/llama-b12843-bin-macos-arm64.tar.gz",
             sha256: "4804463fe30a0800df83cca3d96f0d5227ef1be6319a7544b70220bfc15c48e4",
             size_bytes: 16_960_908,
             archive: ArchiveKind::TarGz,
@@ -70,6 +96,7 @@ pub const COMPONENTS: &[RuntimeComponent] = &[RuntimeComponent {
             platform: "macos-x86_64",
             file_name: "llama-b12843-bin-macos-x64.tar.gz",
             url: "https://github.com/ggml-org/llama.cpp/releases/download/b12843/llama-b12843-bin-macos-x64.tar.gz",
+            mirror_url: "https://ghproxy.net/https://github.com/ggml-org/llama.cpp/releases/download/b12843/llama-b12843-bin-macos-x64.tar.gz",
             sha256: "673affdd509fadf07b73533cf56de24f6ddbc0617b09623ca48616090612a64b",
             size_bytes: 12_693_012,
             archive: ArchiveKind::TarGz,
@@ -79,6 +106,7 @@ pub const COMPONENTS: &[RuntimeComponent] = &[RuntimeComponent {
             platform: "linux-x86_64",
             file_name: "llama-b12843-bin-ubuntu-x64.tar.gz",
             url: "https://github.com/ggml-org/llama.cpp/releases/download/b12843/llama-b12843-bin-ubuntu-x64.tar.gz",
+            mirror_url: "https://ghproxy.net/https://github.com/ggml-org/llama.cpp/releases/download/b12843/llama-b12843-bin-ubuntu-x64.tar.gz",
             sha256: "742c6c06c363a6f58812d3bef9862a98d3c204ee167cc22edfaa9b1b9e9d386f",
             size_bytes: 23_590_717,
             archive: ArchiveKind::TarGz,
@@ -88,6 +116,7 @@ pub const COMPONENTS: &[RuntimeComponent] = &[RuntimeComponent {
             platform: "windows-x86_64",
             file_name: "llama-b12843-bin-win-cpu-x64.zip",
             url: "https://github.com/ggml-org/llama.cpp/releases/download/b12843/llama-b12843-bin-win-cpu-x64.zip",
+            mirror_url: "https://ghproxy.net/https://github.com/ggml-org/llama.cpp/releases/download/b12843/llama-b12843-bin-win-cpu-x64.zip",
             sha256: "53cc9a5e7a796398a86b0665ff07a360735ad070ee13e4fdd69f68950ff1b44c",
             size_bytes: 25_413_702,
             archive: ArchiveKind::Zip,
@@ -118,6 +147,15 @@ pub fn asset_for(
                 component.name
             )
         })
+}
+
+/// The archive URL for a source. Both point at the same file; a mirror only
+/// changes the transport, so the digest above still decides.
+pub fn url_for(asset: &RuntimeAsset, source: DownloadSource) -> &'static str {
+    match source {
+        DownloadSource::Official => asset.url,
+        DownloadSource::Mirror => asset.mirror_url,
+    }
 }
 
 /// The archive for the machine the app is running on.
@@ -162,6 +200,29 @@ mod tests {
             );
             assert!(!asset.binaries.is_empty(), "{} {}", id, asset.platform);
         }
+    }
+
+    #[test]
+    fn both_sources_point_at_the_same_archive() {
+        for (id, asset) in all_assets() {
+            assert_ne!(asset.url, asset.mirror_url, "{id} {}: mirror", asset.platform);
+            assert!(
+                asset.mirror_url.ends_with(&format!("/{}", asset.file_name)),
+                "{id} {}: the mirror must fetch the same file",
+                asset.platform
+            );
+            assert_eq!(url_for(asset, DownloadSource::Official), asset.url);
+            assert_eq!(url_for(asset, DownloadSource::Mirror), asset.mirror_url);
+        }
+    }
+
+    #[test]
+    fn a_source_name_is_parsed_or_reported() {
+        assert_eq!(DownloadSource::parse("official"), Ok(DownloadSource::Official));
+        assert_eq!(DownloadSource::parse(" MIRROR "), Ok(DownloadSource::Mirror));
+        assert_eq!(DownloadSource::parse(""), Ok(DownloadSource::Official));
+        let error = DownloadSource::parse("ftp").expect_err("unknown source");
+        assert!(error.contains("unknown") || error.contains("ftp"), "{error}");
     }
 
     #[test]

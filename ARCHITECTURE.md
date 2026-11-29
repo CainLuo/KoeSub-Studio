@@ -140,7 +140,8 @@ EditorPage
 ```text
 SettingsPage · RuntimesPanel
   └─ runtimeStore.install(id)
-       └─ runtimeService.installRuntime → invoke("install_runtime")
+       └─ runtimeService.installRuntime(id, source) → invoke("install_runtime")
+            （source = 设置里的 official / mirror；镜像只换 URL，摘要不看来源）
             └─ runtime_commands::install_archive
                  ├─ downloads::download_to_file（Range 续传 / .part / SHA-256）
                  ├─ 解压到 runtimes/<id>/.staging-<version>（tar.gz 或 zip，拒绝越界条目）

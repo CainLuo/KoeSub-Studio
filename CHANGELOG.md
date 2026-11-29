@@ -2,6 +2,19 @@
 
 所有重要变更记录在此。格式参考 Keep a Changelog，版本遵循语义化版本。
 
+## [Unreleased] — 2026-11-29（官方源 / 国内镜像）
+
+### 新增
+
+- `AppSettings.downloadSource`（`official` 默认 / `mirror`）：下载源只决定从哪取，取到的仍必须通过目录里钉住的 SHA-256，因此镜像无法替换内容（ADR-025）。
+- `src/domain/downloadSource.ts`：`modelDownloadUrl(url, source)` 只把 `huggingface.co` 映射到 `hf-mirror.com`，未知地址原样返回；`hasMirror` 报告是否有映射。
+- 运行时：`RuntimeAsset.mirror_url`（GitHub 归档经 `ghproxy.net`）；`install_runtime(componentId, source)` 按来源选 URL，未知来源报错而不退回官方源。
+- 界面：模型中心与设置 → 基础运行环境各有一个「官方源 / 国内镜像」切换，写入同一份设置快照。
+
+### 变更
+
+- `modelStore.downloadVariant` 在发请求前按下载源重写模型 URL；摘要未核对的变体仍然禁用。
+
 ## [Unreleased] — 2026-11-29（基础运行环境一键安装）
 
 ### 新增

@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import type { ModelCategory, ModelRecord, RuntimeBackend } from "@/domain/types";
 import { installedBytes, modelById } from "@/data/modelCatalog";
+import { downloadSourceNotes } from "@/domain/downloadSource";
 import { formatBytes, truncateMiddle } from "@/lib/format";
 import {
   modelCategoryLabels,
@@ -27,7 +28,7 @@ import { Button } from "@/components/ui/Button";
 import { SearchInput } from "@/components/ui/Field";
 import { Badge } from "@/components/ui/Badge";
 import { Modal } from "@/components/ui/Modal";
-import { Switch, Tabs } from "@/components/ui/Tabs";
+import { SegmentedControl, Switch, Tabs } from "@/components/ui/Tabs";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { ModelCard } from "@/features/models/ModelCard";
 import { ModelDetailModal } from "@/features/models/ModelDetailModal";
@@ -48,6 +49,7 @@ export function ModelCenterPage() {
   const storage = useModelStore((state) => state.storage);
   const storageError = useModelStore((state) => state.storageError);
   const settings = useAppStore((state) => state.settings);
+  const updateSettings = useAppStore((state) => state.updateSettings);
   const pushToast = useAppStore((state) => state.pushToast);
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState<CategoryFilter>("all");
@@ -186,6 +188,21 @@ export function ModelCenterPage() {
           <Database size={11} />
           {truncateMiddle(settings.modelDirectory, 28)}
         </div>
+      </div>
+
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-[10px] border border-line bg-panel-2/40 px-3.5 py-2">
+        <div className="flex items-center gap-2">
+          <span className="text-[11px] font-medium text-ink-2">下载源</span>
+          <span className="text-[10px] text-ink-3">{downloadSourceNotes[settings.downloadSource]}</span>
+        </div>
+        <SegmentedControl
+          options={[
+            { value: "official", label: "官方源" },
+            { value: "mirror", label: "国内镜像" },
+          ]}
+          value={settings.downloadSource}
+          onChange={(next) => updateSettings({ downloadSource: next })}
+        />
       </div>
 
       <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">

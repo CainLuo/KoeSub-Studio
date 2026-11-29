@@ -26,6 +26,7 @@ features ─► store ─► domain
 | `defaultSettings.ts` | 默认设置 | 新设置项需同时更新类型与设置页 |
 | `quality.ts` | 字幕 QC：时长、重叠、空文本、长句 | 规则阈值集中为常量 |
 | `srt.ts` | SRT 构建与浏览器下载 | 后续支持 VTT/ASS 时新增同构 builder |
+| `downloadSource.ts` | 官方源 / 国内镜像的标签与模型 URL 改写（仅 `huggingface.co` → `hf-mirror.com`） | 新增镜像先实测可用性且确认是同一份 SHA-256，再在此加映射（ADR-025） |
 
 ## 3. 数据层 `src/data/`
 
@@ -50,6 +51,7 @@ features ─► store ─► domain
 - `addProject` 不切换 activeProject（ADR-006）。
 
 ### `runtimeStore`
+- 安装时从 `appStore.settings.downloadSource` 取下载源并传给后端；镜像只换传输，摘要仍由后端校验（ADR-025）。
 - 运行时安装状态：`hydrate()` 调 `list_runtimes`，`status` 为 `idle / loading / ready / unavailable / failed`；浏览器预览直接 `unavailable`，不发命令。
 - `install(id)` 先订阅 `runtime-install-progress`，再调 `install_runtime`；进度只来自后端事件，安装结束不论成败都取消订阅。
 - 取消写「已取消，可继续」，真错误写后端原文；两者都不把条目改成 `installed`。

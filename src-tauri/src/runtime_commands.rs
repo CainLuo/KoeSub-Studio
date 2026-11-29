@@ -17,7 +17,7 @@ use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::db::{runtimes as runtime_rows, DatabaseState};
 use crate::downloads::{self, DownloadError, DownloadPhase};
-use crate::runtimes::{self, ArchiveKind, RuntimeAsset, RuntimeComponent};
+use crate::runtimes::{self, ArchiveKind, DownloadSource, RuntimeAsset, RuntimeComponent};
 
 pub const PROGRESS_EVENT: &str = "runtime-install-progress";
 
@@ -145,12 +145,16 @@ pub struct InstallSpec<'a> {
 }
 
 impl<'a> InstallSpec<'a> {
-    fn from_asset(component: &'a RuntimeComponent, asset: &'a RuntimeAsset) -> Self {
+    fn from_asset(
+        component: &'a RuntimeComponent,
+        asset: &'a RuntimeAsset,
+        source: DownloadSource,
+    ) -> Self {
         Self {
             id: component.id,
             version: component.version,
             file_name: asset.file_name,
-            url: asset.url,
+            url: runtimes::url_for(asset, source),
             sha256: asset.sha256,
             size_bytes: asset.size_bytes,
             archive: asset.archive,
@@ -470,17 +474,21 @@ pub fn list_runtimes(database: State<'_, DatabaseState>) -> Result<Vec<RuntimeVi
         .collect())
 }
 
+/// Installs one runtime component. `source` is `official` (the default) or
+/// `mirror`; an unknown value is refused instead of falling back quietly.
 #[tauri::command]
 pub async fn install_runtime<R: tauri::Runtime>(
     app: AppHandle<R>,
     registry: State<'_, RuntimeRegistry>,
     component_id: String,
+    source: Option<String>,
 ) -> Result<RuntimeView, RuntimeFailure> {
+    let source = DownloadSource::parse(source.as_deref().unwrap_or("")).map_err(failed)?;
     let (component, asset) = runtimes::host_asset(&component_id).map_err(failed)?;
     let root = runtime_root(&app).map_err(failed)?;
     let cancel = registry.register(component.id).map_err(failed)?;
 
-    let spec = InstallSpec::from_asset(component, asset);
+    let spec = InstallSpec::from_asset(component, asset, source);
     let task_app = app.clone();
     let task_cancel = Arc::clone(&cancel);
     let task_id = component.id.to_string();
@@ -860,7 +868,7 @@ mod tests {
     fn network_installs_the_pinned_llama_cpp_archive() {
         let (component, asset) = runtimes::host_asset("llama-cpp").expect("host build is pinned");
         let root = temp_dir("runtime-network");
-        let spec = InstallSpec::from_asset(component, asset);
+        let spec = InstallSpec::from_asset(component, asset, DownloadSource::Official);
 
         let installed = install_archive(&spec, &root, &AtomicBool::new(false), &mut |_, _, _| {})
             .expect("the pinned archive installs");
@@ -880,6 +888,39 @@ mod tests {
             combined.to_lowercase().contains("version"),
             "unexpected --version output: {combined}"
         );
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn the_spec_follows_the_chosen_source() {
+        let component = runtimes::component("llama-cpp").expect("catalogued");
+        let asset = runtimes::asset_for(component, "macos", "aarch64").expect("pinned");
+
+        let official = InstallSpec::from_asset(component, asset, DownloadSource::Official);
+        let mirror = InstallSpec::from_asset(component, asset, DownloadSource::Mirror);
+
+        assert_eq!(official.url, asset.url);
+        assert_eq!(mirror.url, asset.mirror_url);
+        assert_eq!(
+            mirror.sha256, official.sha256,
+            "a mirror only changes the transport; the digest is the same archive"
+        );
+    }
+
+    /// Same install, but through the China mirror: passing proves the mirror
+    /// serves the exact bytes the pinned digest describes.
+    #[test]
+    #[ignore = "requires network; installs the real llama.cpp build through the mirror"]
+    fn network_installs_the_same_archive_through_the_mirror() {
+        let (component, asset) = runtimes::host_asset("llama-cpp").expect("host build is pinned");
+        let root = temp_dir("runtime-network-mirror");
+        let spec = InstallSpec::from_asset(component, asset, DownloadSource::Mirror);
+        assert_eq!(spec.url, asset.mirror_url);
+
+        let installed = install_archive(&spec, &root, &AtomicBool::new(false), &mut |_, _, _| {})
+            .expect("the mirrored archive installs and matches the pinned digest");
+
+        assert!(installed.path.join(asset.binaries[0]).is_file());
         std::fs::remove_dir_all(&root).ok();
     }
 

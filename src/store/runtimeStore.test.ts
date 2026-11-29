@@ -10,7 +10,7 @@ const listenMock = vi.fn();
 vi.mock("@/services/runtimeService", () => ({
   canInstallRuntimes: () => canInstallMock(),
   listRuntimes: () => listMock(),
-  installRuntime: (id: string) => installMock(id),
+  installRuntime: (id: string, source: string) => installMock(id, source),
   removeRuntime: (id: string) => removeMock(id),
   cancelRuntimeInstall: (id: string) => cancelMock(id),
   listenRuntimeProgress: (handler: unknown) => listenMock(handler),
@@ -18,6 +18,8 @@ vi.mock("@/services/runtimeService", () => ({
     typeof error === "object" && error !== null && (error as { kind?: string }).kind === "cancelled",
 }));
 
+import { defaultSettings } from "@/domain/defaultSettings";
+import { useAppStore } from "@/store/appStore";
 import { useRuntimeStore } from "@/store/runtimeStore";
 
 const component = {
@@ -63,6 +65,7 @@ describe("useRuntimeStore", () => {
     removeMock.mockReset();
     cancelMock.mockReset();
     listenMock.mockReset().mockResolvedValue(() => {});
+    useAppStore.setState({ settings: defaultSettings });
     resetStore();
   });
 
@@ -115,12 +118,14 @@ describe("useRuntimeStore", () => {
       return installed;
     });
     useRuntimeStore.setState({ components: [component], status: "ready" });
+    useAppStore.setState({ settings: { ...defaultSettings, downloadSource: "mirror" } });
 
     const pending = useRuntimeStore.getState().install("llama-cpp");
     await pending;
 
     expect(listenMock).toHaveBeenCalled();
     expect(unlisten).toHaveBeenCalled();
+    expect(installMock).toHaveBeenCalledWith("llama-cpp", "mirror");
     const state = useRuntimeStore.getState();
     expect(state.installing).toBeNull();
     expect(state.progress).toBeNull();

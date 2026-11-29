@@ -68,15 +68,32 @@ describe("runtimeService", () => {
     useDesktop(true);
     invokeMock.mockResolvedValue(llama);
 
-    await expect(installRuntime("llama-cpp")).resolves.toEqual(llama);
-    expect(invokeMock).toHaveBeenCalledWith("install_runtime", { componentId: "llama-cpp" });
+    await expect(installRuntime("llama-cpp", "official")).resolves.toEqual(llama);
+    expect(invokeMock).toHaveBeenCalledWith("install_runtime", {
+      componentId: "llama-cpp",
+      source: "official",
+    });
+  });
+
+  it("passes the chosen source through, so the mirror is a real choice", async () => {
+    useDesktop(true);
+    invokeMock.mockResolvedValue(llama);
+
+    await installRuntime("llama-cpp", "mirror");
+
+    expect(invokeMock).toHaveBeenCalledWith("install_runtime", {
+      componentId: "llama-cpp",
+      source: "mirror",
+    });
   });
 
   it("keeps a cancel distinguishable from a failure", async () => {
     useDesktop(true);
     invokeMock.mockRejectedValue({ kind: "cancelled", message: "安装已取消" });
 
-    const error = await installRuntime("llama-cpp").catch((thrown: unknown) => thrown);
+    const error = await installRuntime("llama-cpp", "official").catch(
+      (thrown: unknown) => thrown,
+    );
 
     expect(isRuntimeInstallCancelled(error)).toBe(true);
     expect((error as Error).message).toBe("安装已取消");
@@ -86,7 +103,9 @@ describe("runtimeService", () => {
     useDesktop(true);
     invokeMock.mockRejectedValue({ kind: "failed", message: "SHA-256 校验失败" });
 
-    const error = await installRuntime("llama-cpp").catch((thrown: unknown) => thrown);
+    const error = await installRuntime("llama-cpp", "mirror").catch(
+      (thrown: unknown) => thrown,
+    );
 
     expect(isRuntimeInstallCancelled(error)).toBe(false);
     expect((error as Error).message).toContain("SHA-256");

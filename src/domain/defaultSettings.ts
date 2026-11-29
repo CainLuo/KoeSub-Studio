@@ -15,5 +15,6 @@ export const defaultSettings: AppSettings = {
   llmTimeoutSeconds: 120,
   srtBom: false,
   exportFileNamePrefix: "",
+  downloadSource: "official",
   reduceMotion: false,
 };

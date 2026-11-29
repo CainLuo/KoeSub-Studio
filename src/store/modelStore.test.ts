@@ -13,6 +13,8 @@ vi.mock("@/services/modelService", async (importOriginal) => {
 });
 
 import { downloadModel, ModelDownloadError } from "@/services/modelService";
+import { defaultSettings } from "@/domain/defaultSettings";
+import { useAppStore } from "@/store/appStore";
 import { downloadKey, useModelStore } from "@/store/modelStore";
 
 const MODEL_ID = "qwen3-4b-gguf";
@@ -50,6 +52,27 @@ describe("modelStore download failure classification", () => {
     ).rejects.toBe(error);
 
     expect(useModelStore.getState().downloads[KEY]?.state).toBe("failed");
+  });
+
+  it("fetches from the mirror when that source is chosen, with the same digest", async () => {
+    vi.mocked(downloadModel).mockResolvedValue(undefined);
+    useAppStore.setState({ settings: { ...defaultSettings, downloadSource: "mirror" } });
+
+    await useModelStore.getState().downloadVariant(MODEL_ID, VARIANT_ID, "/tmp/models");
+
+    const request = vi.mocked(downloadModel).mock.calls[0][0];
+    expect(request.url).toContain("hf-mirror.com/Qwen/Qwen3-4B-GGUF");
+    expect(request.url).not.toContain("huggingface.co");
+    expect(request.sha256).toBeTruthy();
+    useAppStore.setState({ settings: defaultSettings });
+  });
+
+  it("keeps the official address when the official source is chosen", async () => {
+    vi.mocked(downloadModel).mockResolvedValue(undefined);
+
+    await useModelStore.getState().downloadVariant(MODEL_ID, VARIANT_ID, "/tmp/models");
+
+    expect(vi.mocked(downloadModel).mock.calls[0][0].url).toContain("huggingface.co");
   });
 
   it("refuses a variant with no verifiable SHA-256 before calling the backend", async () => {

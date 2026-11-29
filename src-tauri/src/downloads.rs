@@ -377,6 +377,50 @@ mod tests {
         fs::remove_dir_all(&dir).ok();
     }
 
+    /// Mirror check: the China mirror must serve the same file and honour the
+    /// `Range` header across its redirect, otherwise a paused model download
+    /// would silently restart from zero.
+    #[test]
+    #[ignore = "requires network; fetches a few MB from the Hugging Face mirror"]
+    fn network_mirror_supports_range_resume() {
+        const URL: &str =
+            "https://hf-mirror.com/Qwen/Qwen3-4B-GGUF/resolve/main/Qwen3-4B-Q4_K_M.gguf";
+        const SIZE: u64 = 2_497_280_256;
+        let dir = temp_dir("network-mirror");
+        let part = dir.join("model.gguf.part");
+        let final_path = dir.join("model.gguf");
+
+        let cancel = Arc::new(AtomicBool::new(false));
+        let stopper = Arc::clone(&cancel);
+        let stop_after = thread::spawn(move || {
+            thread::sleep(Duration::from_millis(2500));
+            stopper.store(true, Ordering::Relaxed);
+        });
+        let error = download_to_file(URL, "00", SIZE, &part, &final_path, &cancel, &mut |_, _, _| {})
+            .expect_err("a cancelled transfer must not succeed");
+        stop_after.join().ok();
+        assert_eq!(error, DownloadError::Cancelled);
+        let first = fs::metadata(&part).expect("partial file kept for resume").len();
+        assert!(first > 0, "bytes must arrive through the mirror");
+
+        let cancel = Arc::new(AtomicBool::new(false));
+        let stopper = Arc::clone(&cancel);
+        let stop_after = thread::spawn(move || {
+            thread::sleep(Duration::from_millis(1500));
+            stopper.store(true, Ordering::Relaxed);
+        });
+        let error = download_to_file(URL, "00", SIZE, &part, &final_path, &cancel, &mut |_, _, _| {})
+            .expect_err("a cancelled transfer must not succeed");
+        stop_after.join().ok();
+        assert_eq!(error, DownloadError::Cancelled);
+        let second = fs::metadata(&part).expect("partial file still there").len();
+        assert!(
+            second >= first,
+            "the resume must append or hold ({first} -> {second}), never truncate"
+        );
+        fs::remove_dir_all(&dir).ok();
+    }
+
     #[test]
     fn cancelling_keeps_the_partial_file_and_never_completes() {
         let body = vec![9u8; 4096];

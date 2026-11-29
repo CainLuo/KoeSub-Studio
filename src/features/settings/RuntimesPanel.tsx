@@ -1,11 +1,14 @@
 import { Boxes, Download, RefreshCw, Trash2 } from "lucide-react";
 import type { Tone } from "@/domain/labels";
 import type { RuntimeComponent, RuntimeStatus } from "@/domain/types";
+import { downloadSourceNotes } from "@/domain/downloadSource";
+import { useAppStore } from "@/store/appStore";
 import { formatBytes, formatDateTime } from "@/lib/format";
 import { useRuntimeStore } from "@/store/runtimeStore";
 import { Panel, PanelHeader } from "@/components/ui/Panel";
 import { Button } from "@/components/ui/Button";
 import { Badge } from "@/components/ui/Badge";
+import { SegmentedControl } from "@/components/ui/Tabs";
 import { cn } from "@/lib/cn";
 
 const statusMeta: Record<RuntimeStatus, { label: string; tone: Tone }> = {
@@ -152,6 +155,8 @@ export function RuntimesPanel() {
   const status = useRuntimeStore((state) => state.status);
   const error = useRuntimeStore((state) => state.error);
   const hydrate = useRuntimeStore((state) => state.hydrate);
+  const settings = useAppStore((state) => state.settings);
+  const updateSettings = useAppStore((state) => state.updateSettings);
 
   return (
     <Panel id="settings-runtime">
@@ -172,6 +177,22 @@ export function RuntimesPanel() {
         }
       />
       <div className="space-y-2 px-4 pb-4">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-[7px] border border-line bg-panel-2/40 px-3 py-2">
+          <div className="min-w-0">
+            <div className="text-[11px] font-medium text-ink-2">下载源</div>
+            <div className="text-[9.5px] leading-relaxed text-ink-3">
+              {downloadSourceNotes[settings.downloadSource]}
+            </div>
+          </div>
+          <SegmentedControl
+            options={[
+              { value: "official", label: "官方源" },
+              { value: "mirror", label: "国内镜像" },
+            ]}
+            value={settings.downloadSource}
+            onChange={(next) => updateSettings({ downloadSource: next })}
+          />
+        </div>
         {status === "unavailable" && (
           <p className="rounded-[7px] border border-line bg-panel-2/50 px-3 py-2 text-[10.5px] leading-relaxed text-ink-2">
             {error}

@@ -279,6 +279,12 @@ export interface RuntimeComponent {
   installedAt: string | null;
 }
 
+/**
+ * Where downloads are fetched from. Both sources serve the same bytes; the
+ * catalogue SHA-256 decides, so a mirror can never change what gets installed.
+ */
+export type DownloadSource = "official" | "mirror";
+
 export interface AppSettings {
   theme: "dark" | "light";
   density: "comfortable" | "compact";
@@ -296,5 +302,7 @@ export interface AppSettings {
   srtBom: boolean;
   /** Prefix for batch export file names; empty means the default name. */
   exportFileNamePrefix: string;
+  /** Official sources, or a China mirror for users who cannot reach them. */
+  downloadSource: DownloadSource;
   reduceMotion: boolean;
 }
