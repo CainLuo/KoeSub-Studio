@@ -54,6 +54,7 @@ function resetStore() {
     installing: null,
     progress: null,
     componentErrors: {},
+    mirrorFallbacks: {},
   });
 }
 
@@ -131,6 +132,35 @@ describe("useRuntimeStore", () => {
     expect(state.progress).toBeNull();
     expect(state.components[0].status).toBe("installed");
     expect(state.components[0].installedBytes).toBe(91_000_000);
+  });
+
+  it("offers the mirror only after a real failure on the official source", async () => {
+    installMock.mockRejectedValue(new Error("无法连接下载地址"));
+    useRuntimeStore.setState({ components: [component], status: "ready" });
+
+    await useRuntimeStore.getState().install("llama-cpp");
+
+    expect(useRuntimeStore.getState().mirrorFallbacks["llama-cpp"]).toBe(true);
+  });
+
+  it("does not offer the mirror for a cancel", async () => {
+    installMock.mockRejectedValue({ kind: "cancelled", message: "安装已取消" });
+    useRuntimeStore.setState({ components: [component], status: "ready" });
+
+    await useRuntimeStore.getState().install("llama-cpp");
+
+    expect(useRuntimeStore.getState().mirrorFallbacks["llama-cpp"]).toBe(false);
+  });
+
+  it("retryWithMirror saves the mirror source and installs again", async () => {
+    installMock.mockResolvedValue(installed);
+    useRuntimeStore.setState({ components: [component], status: "ready" });
+
+    await useRuntimeStore.getState().retryWithMirror("llama-cpp");
+
+    expect(useAppStore.getState().settings.downloadSource).toBe("mirror");
+    expect(installMock).toHaveBeenCalledWith("llama-cpp", "mirror");
+    expect(useRuntimeStore.getState().components[0].status).toBe("installed");
   });
 
   it("shows a cancel as a pause, not a failure", async () => {

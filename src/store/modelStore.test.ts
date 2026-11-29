@@ -67,6 +67,18 @@ describe("modelStore download failure classification", () => {
     useAppStore.setState({ settings: defaultSettings });
   });
 
+  it("switches to the mirror and downloads again after an official-source failure", async () => {
+    vi.mocked(downloadModel).mockResolvedValue(undefined);
+
+    await useModelStore
+      .getState()
+      .downloadVariantViaMirror(MODEL_ID, VARIANT_ID, "/tmp/models");
+
+    expect(useAppStore.getState().settings.downloadSource).toBe("mirror");
+    expect(vi.mocked(downloadModel).mock.calls[0][0].url).toContain("hf-mirror.com");
+    useAppStore.setState({ settings: defaultSettings });
+  });
+
   it("keeps the official address when the official source is chosen", async () => {
     vi.mocked(downloadModel).mockResolvedValue(undefined);
 

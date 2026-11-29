@@ -474,16 +474,16 @@ pub fn list_runtimes(database: State<'_, DatabaseState>) -> Result<Vec<RuntimeVi
         .collect())
 }
 
-/// Installs one runtime component. `source` is `official` (the default) or
-/// `mirror`; an unknown value is refused instead of falling back quietly.
+/// Installs one runtime component. `source` is `official` or `mirror`; an
+/// unknown value is refused instead of falling back quietly.
 #[tauri::command]
 pub async fn install_runtime<R: tauri::Runtime>(
     app: AppHandle<R>,
     registry: State<'_, RuntimeRegistry>,
     component_id: String,
-    source: Option<String>,
+    source: String,
 ) -> Result<RuntimeView, RuntimeFailure> {
-    let source = DownloadSource::parse(source.as_deref().unwrap_or("")).map_err(failed)?;
+    let source = DownloadSource::parse(&source).map_err(failed)?;
     let (component, asset) = runtimes::host_asset(&component_id).map_err(failed)?;
     let root = runtime_root(&app).map_err(failed)?;
     let cancel = registry.register(component.id).map_err(failed)?;

@@ -154,6 +154,7 @@
   3. 模型：`src/domain/downloadSource.ts` 只把 `https://huggingface.co/…` 映射到 `https://hf-mirror.com/…`；其他地址原样返回，不为没验证过的地址编一个镜像。
   4. 界面在两处暴露同一个设置：模型中心（作用于模型下载）与设置 → 基础运行环境（作用于运行时安装），切换即写入设置快照。
   5. 镜像地址与版本一起写在代码里（不在运行时拼 URL）；换镜像要改代码并改 ADR，避免悄悄把一个不可信的域名塞进下载链路。
+  6. 官方源失败后的降级是**显式的一键动作**，不是自动重试：安装/下载在官方源上真实失败后，界面出现「改用国内镜像」，点了才切换 `downloadSource` 并重跑同一请求；取消（用户自己停的）不出现这个按钮，因为它不是网络故障。切换后摘要校验规则不变。
 - **实测（2026-11-29，同一台机器）**：
   - `https://ghproxy.net/<github release url>`：macOS arm64 归档 16.2 MiB 完整下载，SHA-256 `4804463f…` 与官方一致；应用内安装路径（`install_runtime` + 摘要校验 + 解压 + `--version`）跑通（93.7s，代理较慢）。
   - `https://hf-mirror.com/Qwen/Qwen3-4B-GGUF/resolve/main/Qwen3-4B-Q4_K_M.gguf`：302 到 xet CAS，带 `Range` 返回 206；应用内下载器的「取消 → 再续传」测试通过（4.02s）。

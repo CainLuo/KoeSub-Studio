@@ -14,6 +14,8 @@
 ### 变更
 
 - `modelStore.downloadVariant` 在发请求前按下载源重写模型 URL；摘要未核对的变体仍然禁用。
+- 官方源失败后提供一键降级：运行时安装与模型下载在官方源上真实失败时出现「改用国内镜像」，点击才切换 `downloadSource` 并用镜像重跑同一请求；取消不出现。
+- 清理未使用的导出与分支：删除 `downloadSourceLabels` / `hasMirror`；`DownloadSource::parse` 不再把空串当官方源；`install_runtime` 的 `source` 改为必填。
 
 ## [Unreleased] — 2026-11-29（基础运行环境一键安装）
 

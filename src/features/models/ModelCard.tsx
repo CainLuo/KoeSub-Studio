@@ -18,6 +18,7 @@ import { Badge } from "@/components/ui/Badge";
 import { Button, IconButton } from "@/components/ui/Button";
 import { Progress } from "@/components/ui/Progress";
 import { CompatibilityBadge } from "@/components/domain/StatusBadges";
+import { MirrorRetryButton } from "@/components/domain/MirrorRetryButton";
 import { useModelStore, downloadKey } from "@/store/modelStore";
 import { useAppStore } from "@/store/appStore";
 import { canManageModelFiles } from "@/services/modelService";
@@ -43,8 +44,10 @@ export function ModelCard({
   const navigate = useNavigate();
   const downloads = useModelStore((state) => state.downloads);
   const startDownload = useModelStore((state) => state.downloadVariant);
+  const retryWithMirror = useModelStore((state) => state.downloadVariantViaMirror);
   const cancelDownloadTask = useModelStore((state) => state.cancelVariantDownload);
   const modelDirectory = useAppStore((state) => state.settings.modelDirectory);
+  const downloadSource = useAppStore((state) => state.settings.downloadSource);
   const pushToast = useAppStore((state) => state.pushToast);
   const desktop = canManageModelFiles();
 
@@ -174,6 +177,23 @@ export function ModelCard({
               : `模型保存在 ${modelDirectory}`}
         {hasUnverifiedSource ? " · 部分来源与 SHA-256 待核对" : ""}
       </p>
+
+      {download?.state === "failed" && downloadSource === "official" && defaultVariant && (
+        <div className="px-3.5 pb-2">
+          <MirrorRetryButton
+            onRetry={() => {
+              void retryWithMirror(model.id, defaultVariant.id, modelDirectory).catch(
+                (error: unknown) =>
+                  pushToast({
+                    tone: "bad",
+                    title: "镜像下载也失败了",
+                    description: error instanceof Error ? error.message : String(error),
+                  }),
+              );
+            }}
+          />
+        </div>
+      )}
 
       <div className="mt-auto flex items-center gap-1.5 px-3.5 py-3">
         <span className="text-[10px] text-ink-3">

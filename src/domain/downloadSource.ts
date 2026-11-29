@@ -1,10 +1,5 @@
 import type { DownloadSource } from "@/domain/types";
 
-export const downloadSourceLabels: Record<DownloadSource, string> = {
-  official: "官方源",
-  mirror: "国内镜像",
-};
-
 /** Where each source lives, so the choice is not a mystery toggle. */
 export const downloadSourceNotes: Record<DownloadSource, string> = {
   official: "GitHub Releases 与 Hugging Face 的原始地址。",
@@ -23,13 +18,7 @@ const HUGGING_FACE_MIRROR = "https://hf-mirror.com/";
  * bytes that arrived are the right ones.
  */
 export function modelDownloadUrl(url: string, source: DownloadSource): string {
-  if (source === "official") return url;
-  return url.startsWith(HUGGING_FACE)
+  return source === "mirror" && url.startsWith(HUGGING_FACE)
     ? `${HUGGING_FACE_MIRROR}${url.slice(HUGGING_FACE.length)}`
     : url;
-}
-
-/** True when this build knows a mirror for the URL. */
-export function hasMirror(url: string): boolean {
-  return url.startsWith(HUGGING_FACE);
 }

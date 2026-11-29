@@ -66,6 +66,7 @@
 | A-39 | Rust · 下载源 | 每个运行时条目的镜像 URL 指向同名归档；`DownloadSource::parse` 接受 `official` / `mirror` / 空值并拒绝其他值；`InstallSpec` 按来源选 URL 且摘要不变 | `runtimes::tests::*`、`runtime_commands::tests::the_spec_follows_the_chosen_source` |
 | A-40 | 前端 · 下载源 | 官方源不改写地址；Hugging Face 映射到 `hf-mirror.com`；未知地址原样返回且 `hasMirror` 为 false；`modelStore` 在镜像下把镜像 URL（摘要不变）交给后端、官方下保持原地址；`runtimeStore` 把设置里的来源传给 `install_runtime` | `src/domain/downloadSource.test.ts`、`src/store/modelStore.test.ts`、`src/store/runtimeStore.test.ts` |
 | A-41 | Rust · 镜像（真实网络） | 通过 `ghproxy.net` 安装同一归档并通过钉住的摘要；`hf-mirror.com` 的取消→续传不截断 | `runtime_commands::tests::network_installs_the_same_archive_through_the_mirror`、`downloads::tests::network_mirror_supports_range_resume` |
+| A-42 | 前端 · 官方源失败后改镜像 | 官方源真实失败 → `mirrorFallbacks` 置位；取消不置位；`retryWithMirror` 写入 `downloadSource: "mirror"` 并以镜像重试；模型侧 `downloadVariantViaMirror` 同样切换设置且请求 URL 变为镜像 | `src/store/runtimeStore.test.ts`、`src/store/modelStore.test.ts` |
 
 ### 1.1 待补自动化（B）
 

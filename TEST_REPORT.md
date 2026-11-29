@@ -659,3 +659,16 @@ cargo test --lib --ignored network -> FAILED: Unable to connect ... connection t
 - 模型权重（2.33 GiB）未整份下载；镜像路径的可信度由目录中的 SHA-256 保证，且下载完成后仍会比对。
 - 两个界面上的来源切换与真实点击（`TESTING.md` M-22）未做人工验收。
 - 镜像可用性随第三方服务变化；地址写在代码里，失效需发版修正。
+
+### 20.4 官方源失败后的一键降级
+
+| 场景 | 行为 |
+| --- | --- |
+| 运行时在官方源上真实失败 | `mirrorFallbacks[id]` 置位，面板显示「官方源连不上？改用国内镜像」 |
+| 用户取消安装 | 不显示该按钮（取消不是网络故障） |
+| 点「改用国内镜像」 | 写入 `downloadSource: "mirror"`，用镜像 URL 重跑同一安装，摘要仍按目录校验 |
+| 模型下载失败 | 模型卡片与详情出现同一按钮，点击后切换设置并重下同一变体；镜像再失败会 toast 真实原因 |
+
+新增自动化：`A-42`（4 项，见 `TESTING.md`）。本轮清理：删除未使用的 `downloadSourceLabels` / `hasMirror`；`DownloadSource::parse` 不再把空串当官方源；`install_runtime` 的 `source` 从 `Option<String>` 收紧为必填 `String`（前端总是显式传值，空串只可能来自异常调用）。
+
+命令结果：`npm test` **11 文件 64 passed**；`cargo test --lib` **75 passed / 4 ignored**；`npx tsc -b` 与 `npm run build` 退出码 0。

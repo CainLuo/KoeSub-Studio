@@ -124,6 +124,8 @@
 - 模型：`src/domain/downloadSource.ts` 只把 `huggingface.co` 映射到 `hf-mirror.com`，其他地址原样返回；`modelStore.downloadVariant` 在发请求前重写。
 - 界面：模型中心与设置 → 基础运行环境各有一个「官方源 / 国内镜像」切换，写入同一份设置快照。
 - 真实镜像验证：`ghproxy.net` 下载的 16.2 MiB 归档摘要与官方一致，应用内安装跑通（93.7s）；`hf-mirror.com` 带 `Range` 返回 206，下载器取消→续传测试通过（4.02s）。官方 Hugging Face 在本机仍超时。
+- 官方源失败后界面出现「改用国内镜像」：`runtimeStore.mirrorFallbacks` 只在**真实失败且当时用官方源**时置位（取消不算），模型卡片/详情同样在 `downloads[key].state === "failed"` 时提供；点击后写入 `downloadSource: "mirror"` 并重跑同一请求，摘要校验不变。
+- 清理：删掉未被使用的 `downloadSourceLabels` / `hasMirror`；`DownloadSource::parse` 不再把空串当官方源（前端总是显式传值）；`install_runtime` 的 `source` 从 `Option<String>` 收紧为必填 `String`。
 - 未完成：镜像域名写在代码里（换镜像需改代码 + ADR）；尚未为 FFmpeg、whisper.cpp 提供镜像条目（它们还没有进目录）。
 
 ## 1. 当前完成位置

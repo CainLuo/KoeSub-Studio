@@ -5,6 +5,7 @@ import { downloadSourceNotes } from "@/domain/downloadSource";
 import { useAppStore } from "@/store/appStore";
 import { formatBytes, formatDateTime } from "@/lib/format";
 import { useRuntimeStore } from "@/store/runtimeStore";
+import { MirrorRetryButton } from "@/components/domain/MirrorRetryButton";
 import { Panel, PanelHeader } from "@/components/ui/Panel";
 import { Button } from "@/components/ui/Button";
 import { Badge } from "@/components/ui/Badge";
@@ -28,7 +29,9 @@ function RuntimeRow({ component }: { component: RuntimeComponent }) {
   const installing = useRuntimeStore((state) => state.installing);
   const progress = useRuntimeStore((state) => state.progress);
   const error = useRuntimeStore((state) => state.componentErrors[component.id]);
+  const mirrorOffered = useRuntimeStore((state) => state.mirrorFallbacks[component.id]);
   const install = useRuntimeStore((state) => state.install);
+  const retryWithMirror = useRuntimeStore((state) => state.retryWithMirror);
   const cancel = useRuntimeStore((state) => state.cancel);
   const remove = useRuntimeStore((state) => state.remove);
 
@@ -140,7 +143,17 @@ function RuntimeRow({ component }: { component: RuntimeComponent }) {
       {!busy && component.platformNote && (
         <p className="mt-1.5 text-[9.5px] leading-relaxed text-ink-3">{component.platformNote}</p>
       )}
-      {error && <p className="mt-1.5 text-[9.5px] leading-relaxed text-bad">{error}</p>}
+      {error && (
+        <div className="mt-1.5 space-y-1.5">
+          <p className="text-[9.5px] leading-relaxed text-bad">{error}</p>
+          {mirrorOffered && !busy && (
+            <div className="flex items-center gap-2">
+              <span className="text-[9.5px] text-ink-3">官方源连不上？</span>
+              <MirrorRetryButton onRetry={() => void retryWithMirror(component.id)} />
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }

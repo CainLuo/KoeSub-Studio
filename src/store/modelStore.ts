@@ -34,6 +34,12 @@ interface ModelState {
   storageError: string | null;
   hydrate: () => Promise<void>;
   downloadVariant: (modelId: string, variantId: string, directory: string) => Promise<void>;
+  /** Switches the saved source to the mirror and downloads again. */
+  downloadVariantViaMirror: (
+    modelId: string,
+    variantId: string,
+    directory: string,
+  ) => Promise<void>;
   cancelVariantDownload: (modelId: string, variantId: string) => Promise<void>;
   uninstallVariant: (modelId: string, variantId: string, directory: string) => Promise<void>;
   setDefaultVariant: (modelId: string, variantId: string) => void;
@@ -196,6 +202,11 @@ export const useModelStore = create<ModelState>()((set, get) => ({
 
   cancelVariantDownload: async (modelId, variantId) => {
     await cancelModelDownload(modelId, variantId);
+  },
+
+  downloadVariantViaMirror: async (modelId, variantId, directory) => {
+    useAppStore.getState().updateSettings({ downloadSource: "mirror" });
+    await get().downloadVariant(modelId, variantId, directory);
   },
 
   uninstallVariant: async (modelId, variantId, directory) => {

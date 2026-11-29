@@ -18,6 +18,7 @@ import { Button } from "@/components/ui/Button";
 import { Badge } from "@/components/ui/Badge";
 import { Progress } from "@/components/ui/Progress";
 import { CompatibilityBadge } from "@/components/domain/StatusBadges";
+import { MirrorRetryButton } from "@/components/domain/MirrorRetryButton";
 import { runtimeLabels } from "@/domain/labels";
 import { cn } from "@/lib/cn";
 
@@ -33,10 +34,12 @@ export function ModelDetailModal({
   const navigate = useNavigate();
   const uninstallVariant = useModelStore((state) => state.uninstallVariant);
   const downloadVariant = useModelStore((state) => state.downloadVariant);
+  const retryWithMirror = useModelStore((state) => state.downloadVariantViaMirror);
   const downloads = useModelStore((state) => state.downloads);
   const cancelVariantDownload = useModelStore((state) => state.cancelVariantDownload);
   const setDefaultVariant = useModelStore((state) => state.setDefaultVariant);
   const modelDirectory = useAppStore((state) => state.settings.modelDirectory);
+  const downloadSource = useAppStore((state) => state.settings.downloadSource);
   const pushToast = useAppStore((state) => state.pushToast);
   const [confirmingVariant, setConfirmingVariant] = useState<string | null>(null);
 
@@ -271,6 +274,15 @@ export function ModelDetailModal({
                       )}
                       {download?.state === "failed" && (
                         <span className="text-[9.5px] text-bad">上次下载失败</span>
+                      )}
+                      {download?.state === "failed" && downloadSource === "official" && (
+                        <MirrorRetryButton
+                          onRetry={() => {
+                            void retryWithMirror(model.id, variant.id, modelDirectory).catch(
+                              (error: unknown) => notify("镜像下载也失败了", error),
+                            );
+                          }}
+                        />
                       )}
                       {download?.state === "cancelled" && (
                         <span className="text-[9.5px] text-ink-3">

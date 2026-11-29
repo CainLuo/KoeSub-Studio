@@ -55,11 +55,13 @@ features ─► store ─► domain
 - 运行时安装状态：`hydrate()` 调 `list_runtimes`，`status` 为 `idle / loading / ready / unavailable / failed`；浏览器预览直接 `unavailable`，不发命令。
 - `install(id)` 先订阅 `runtime-install-progress`，再调 `install_runtime`；进度只来自后端事件，安装结束不论成败都取消订阅。
 - 取消写「已取消，可继续」，真错误写后端原文；两者都不把条目改成 `installed`。
+- 官方源真实失败时置 `mirrorFallbacks[id]` 并提供 `retryWithMirror`（切源 + 重试）；取消不置位。
 - `remove(id)` 只在后端确认删除后改为 `not_installed`（ADR-024）。
 
 ### `modelStore`
 - 模型目录 + 真实安装状态：`hydrate()` 调用 `list_model_files`，只有存在 `model_files` 行的变体才 `installed: true`（ADR-019）。
 - `downloads` 保存 `model-download-progress` 推送的真实字节进度；没有下载定时器或推算进度。
+- `downloadVariantViaMirror` 只做两件事：把 `downloadSource` 改为 `mirror`，再跑一次同一变体的下载；官方源真实失败的界面才显示这个入口。
 - `downloadVariant` / `cancelVariantDownload` / `uninstallVariant` 走 Rust 命令并重新 hydrate；`storage` 区分 `loading / ready / unavailable / error`。
 - `addTestRun` 头插并限制历史长度；没有测量结果的运行不得写入。
 - `hydrate()` 同时读 `list_test_runs`；`clearTestRuns()` 调 `clear_test_runs` 删库里的行，不是只清内存。

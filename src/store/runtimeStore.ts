@@ -30,8 +30,12 @@ interface RuntimeState {
   progress: RuntimeProgressState | null;
   /** Per-component failure or cancel note; never a fake success. */
   componentErrors: Record<string, string>;
+  /** True when the last attempt failed on the official source, not on a cancel. */
+  mirrorFallbacks: Record<string, boolean>;
   hydrate: () => Promise<void>;
   install: (componentId: string) => Promise<void>;
+  /** Switches the saved source to the mirror and installs again. */
+  retryWithMirror: (componentId: string) => Promise<void>;
   cancel: (componentId: string) => Promise<void>;
   remove: (componentId: string) => Promise<void>;
 }
@@ -53,6 +57,7 @@ export const useRuntimeStore = create<RuntimeState>()((set, get) => ({
   installing: null,
   progress: null,
   componentErrors: {},
+  mirrorFallbacks: {},
 
   hydrate: async () => {
     if (!canInstallRuntimes()) {
@@ -77,6 +82,7 @@ export const useRuntimeStore = create<RuntimeState>()((set, get) => ({
       installing: componentId,
       progress: null,
       componentErrors: { ...state.componentErrors, [componentId]: "" },
+      mirrorFallbacks: { ...state.mirrorFallbacks, [componentId]: false },
     }));
 
     const source = useAppStore.getState().settings.downloadSource;
@@ -99,16 +105,28 @@ export const useRuntimeStore = create<RuntimeState>()((set, get) => ({
         ),
       }));
     } catch (error) {
-      const message = isRuntimeInstallCancelled(error)
+      const cancelled = isRuntimeInstallCancelled(error);
+      const message = cancelled
         ? "安装已取消；已下载的部分保留，再次点击可继续。"
         : describe(error);
       set((state) => ({
         componentErrors: { ...state.componentErrors, [componentId]: message },
+        mirrorFallbacks: {
+          ...state.mirrorFallbacks,
+          // A cancel is not a network failure; offering the mirror there would
+          // just move the same pause to another host.
+          [componentId]: !cancelled && source === "official",
+        },
       }));
     } finally {
       stopListening();
       set({ installing: null, progress: null });
     }
+  },
+
+  retryWithMirror: async (componentId) => {
+    useAppStore.getState().updateSettings({ downloadSource: "mirror" });
+    await get().install(componentId);
   },
 
   cancel: async (componentId) => {
@@ -131,6 +149,7 @@ export const useRuntimeStore = create<RuntimeState>()((set, get) => ({
             : component,
         ),
         componentErrors: { ...state.componentErrors, [componentId]: "" },
+        mirrorFallbacks: { ...state.mirrorFallbacks, [componentId]: false },
       }));
     } catch (error) {
       set((state) => ({

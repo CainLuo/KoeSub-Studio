@@ -29,10 +29,10 @@ pub enum DownloadSource {
 
 impl DownloadSource {
     /// Parses what the UI sends; anything else is reported instead of being
-    /// silently treated as the official source.
+    /// silently treated as one of the two sources.
     pub fn parse(raw: &str) -> Result<Self, String> {
         match raw.trim().to_ascii_lowercase().as_str() {
-            "" | "official" => Ok(Self::Official),
+            "official" => Ok(Self::Official),
             "mirror" => Ok(Self::Mirror),
             other => Err(format!(
                 "未知的下载源：{other}。可用：official（官方源）或 mirror（国内镜像）。"
@@ -220,9 +220,10 @@ mod tests {
     fn a_source_name_is_parsed_or_reported() {
         assert_eq!(DownloadSource::parse("official"), Ok(DownloadSource::Official));
         assert_eq!(DownloadSource::parse(" MIRROR "), Ok(DownloadSource::Mirror));
-        assert_eq!(DownloadSource::parse(""), Ok(DownloadSource::Official));
-        let error = DownloadSource::parse("ftp").expect_err("unknown source");
-        assert!(error.contains("unknown") || error.contains("ftp"), "{error}");
+        for unknown in ["", "ftp"] {
+            let error = DownloadSource::parse(unknown).expect_err("unknown source");
+            assert!(error.contains("official") && error.contains("mirror"), "{error}");
+        }
     }
 
     #[test]
