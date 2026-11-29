@@ -173,7 +173,8 @@ Phase 1 全部子任务已完成：
 
 - 真实 ASR、VAD、对齐、翻译均未实现（按计划属于 Phase 4–9）；推理适配器是下一个卡点，运行时本身已可一键安装。
 - 基础运行环境：llama.cpp 已可一键安装（四个平台都钉了实测 SHA-256，macOS arm64 真实安装并执行过 `llama-server --version`）；FFmpeg `n8.1.2-2` 也进了目录（ADR-026），四个平台各两个裸可执行文件，macOS arm64 经镜像真实安装并跑过 `ffmpeg -version` / `ffprobe -version`。
-- 模型下载器已实现（`download_model`），但**官方源的真实模型拉取未验证**：本机到 `huggingface.co` 超时；国内镜像（`hf-mirror.com`）实测可访问且支持 `Range`，2.33 GiB 整份下载仍未跑过。实验室推理适配器仍未实现，运行返回 `Missing runtime dependency`。
+- 模型下载器已实现（`download_model`）；**官方源的真实模型拉取未验证**：本机到 `huggingface.co` 超时。国内镜像（`hf-mirror.com`）已完成一次完整 2.33 GiB 下载并通过 SHA-256 校验（`TEST_REPORT.md` §21.4）。实验室推理适配器仍未实现，运行返回 `Missing runtime dependency`。
+- 体检的「下一步」已改为如实陈述：`sha256: null` 的变体（Kotoba Whisper 全部量化版本等）不再提示「去模型中心下载」，而是说明下载被禁用；「推理运行时」按模型家族区分 whisper.cpp 与 llama.cpp，并按安装记录说明 llama.cpp 是否已装（2026-11-29，`TEST_REPORT.md` §22）。
 - 设备检测只有 macOS 实机验证；Windows 探测分支编译通过但未在 Windows 运行。
 - 原生文件选择已接入（文件与目录），但未做人工点击验收：选择器在真实窗口中打开/取消需要人工确认一次。
 - 项目、字幕、模型安装记录、设置（ADR-020）与测试记录（ADR-022）均已写入 SQLite；但测试记录目前只有兼容性体检（`inspection`），`engine` 来源仍无实现。

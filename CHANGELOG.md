@@ -2,6 +2,13 @@
 
 所有重要变更记录在此。格式参考 Keep a Changelog，版本遵循语义化版本。
 
+## [Unreleased] — 2026-11-29（体检日志不再给出走不通的下一步）
+
+### 修复
+
+- 未安装变体的提示不再一律说「请在模型中心下载」：`sha256: null` 的条目（除 Qwen3-4B 外目前全部如此）应用内下载本来就禁用，现在如实说明「文件清单与 SHA-256 尚未核对，应用内下载保持禁用」。前端日志与 Rust 体检记录用的是同一判断（`CompatibilityRequest.downloadable`）。
+- 「推理运行时」检查区分三种真实原因：Whisper 模型需要 whisper.cpp（本版本既无运行时也无适配器，llama.cpp 不能加载 Whisper）；GGUF 文本模型等待 llama.cpp 适配器，并按安装记录说明 llama.cpp 已安装 / 未安装 / 记录在但二进制丢失。
+
 ## [Unreleased] — 2026-11-29（FFmpeg 进运行环境目录）
 
 ### 新增

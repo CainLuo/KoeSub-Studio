@@ -712,3 +712,37 @@ cargo test --lib --ignored network -> FAILED: Unable to connect ... connection t
 - FFmpeg 在 Windows / Linux 上未实机安装（摘要与体积已实测，安装逻辑跨平台且由 A-36/A-43 覆盖）。
 - 点开面板点「一键安装」的人工走查未做（本轮只做了命令行与网络验证）。
 - Phase 5 音频抽取仍未实现，装好的 ffmpeg 还没有调用者。
+
+## 22. 体检日志的下一步纠正（2026-11-29）
+
+用户实际跑 Kotoba Whisper v2.2 · Q5_1 · CPU 体检时看到两条误导性提示，已改为如实陈述。
+
+### 22.1 问题
+
+| 原日志 | 问题 |
+| --- | --- |
+| `模型文件未安装（可在模型中心下载后再测试）` + `请在模型中心下载后再测试` | 该变体 `sha256: null`，下载按钮本来就是禁用的，这条建议用户无法执行 |
+| `推理运行时 · 失败：本版本没有 CPU 的推理运行时适配器` | 没区分 Whisper 与 GGUF 文本模型；也没读 llama.cpp 安装记录，已装与未装长得一样 |
+
+### 22.2 改动
+
+- `labService.ts`：`missingModelLine()` —— `sha256 === null` 时说明「文件清单与 SHA-256 尚未核对，应用内下载保持禁用」。
+- `lab_commands.rs`：新增 `CompatibilityRequest.downloadable`（前端传 `variant.sha256 !== null`）、`family`；`engine_detail()` 按 `engine_plan()` 分派：
+  - `Whisper` → 需要 whisper.cpp（本版本无运行时、无适配器；llama.cpp 不能加载 Whisper）；
+  - `Qwen3`（GGUF 文本）→ 已装 llama.cpp 报版本号 + 缺适配器；记录在但 `llama-server` 丢失报需重装；无记录报未安装 + 缺适配器；
+  - 其余家族保持原句。
+
+### 22.3 验证
+
+| 检查 | 结果 |
+| --- | --- |
+| `npx tsc -b` | 0 |
+| `npx vitest run src/services/labService.test.ts` | 5 passed（新增「不禁用下载的变体不提示去下载」） |
+| `cargo test --lib` | **80 passed / 6 ignored**，新增 3 项：未核实变体不提示下载、Whisper 家族报 whisper.cpp、llama.cpp 已装不当成缺失 |
+| `npm run build` | 0（490.99 kB / gzip 147.75 kB） |
+| `cargo build --lib` | 0 |
+
+### 22.4 仍未做
+
+- 未在运行中的窗口里重新点一次体检核对新文案（需要重启 `tauri dev` 通过 Rust 重编译才能看到后端新句子）。
+- 推理适配器仍未写：Whisper 也仍缺 whisper.cpp 运行时，Kotoba 条目本身还没有可核对的发布清单与 SHA-256。

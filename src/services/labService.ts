@@ -65,6 +65,18 @@ export class LabDesktopRequiredError extends Error {
   }
 }
 
+/**
+ * Says why the variant is not installed and what the user can actually do about
+ * it. A variant without a checked SHA-256 cannot be downloaded at all, so
+ * telling the user to download it would be wrong advice.
+ */
+function missingModelLine(variant: ModelVariant): string {
+  if (variant.sha256 === null) {
+    return "模型文件未安装：这个变体的文件清单与 SHA-256 尚未核对，应用内下载保持禁用，因此本机无法安装，也无法测试。";
+  }
+  return "模型文件未安装（可在模型中心下载后再测试）";
+}
+
 let logSequence = 0;
 
 function log(callbacks: LabCallbacks, level: TestLogLine["level"], message: string): void {
@@ -91,10 +103,12 @@ export async function runCompatibilityTest(request: LabRequest): Promise<TestRun
         modelId: request.model.id,
         modelName: request.model.name,
         variantId: request.variant.id,
+        family: request.model.family,
         quantization: request.variant.quantization,
         backend: request.backend,
         variantRuntimes: request.variant.runtimes,
         fileName: request.variant.files[0] ?? "",
+        downloadable: request.variant.sha256 !== null,
         directory: request.directory,
         deviceLabel: request.deviceLabel,
       },
@@ -140,7 +154,7 @@ export async function runLabTest(
     "info",
     request.variant.installed
       ? `模型文件已安装：${request.variant.files.join(", ")}`
-      : "模型文件未安装（可在模型中心下载后再测试）",
+      : missingModelLine(request.variant),
   );
 
   if (request.mode === "compatibility") {

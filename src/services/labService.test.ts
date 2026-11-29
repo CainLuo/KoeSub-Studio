@@ -73,6 +73,29 @@ describe("runLabTest without an engine", () => {
   });
 });
 
+describe("the missing-model log line", () => {
+  it("does not suggest a download the catalogue has disabled", async () => {
+    const model = modelCatalog.find((item) => item.id === "kotoba-whisper-v2.2");
+    const variant = model?.variants.find((item) => item.id === "kotoba-q5_1");
+    if (!model || !variant) throw new Error("the catalogue lost its kotoba row");
+    const logs: TestLogLine[] = [];
+
+    await expect(
+      runLabTest(
+        { ...qwenRequest("inference"), model, variant },
+        {
+          signal: new AbortController().signal,
+          onProgress: () => {},
+          onLog: (line) => logs.push(line),
+        },
+      ),
+    ).rejects.toBeInstanceOf(EngineUnavailableError);
+
+    expect(logs.some((line) => line.message.includes("下载保持禁用"))).toBe(true);
+    expect(logs.some((line) => line.message.includes("可在模型中心下载"))).toBe(false);
+  });
+});
+
 describe("the compatibility check outside the desktop shell", () => {
   it("asks for the desktop app instead of pretending to inspect files", async () => {
     const { progress, callbacks: sink } = callbacks();
