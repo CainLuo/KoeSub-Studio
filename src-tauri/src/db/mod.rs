@@ -7,6 +7,7 @@
 pub mod cues;
 pub mod model_files;
 pub mod projects;
+pub mod runtimes;
 pub mod settings;
 pub mod test_runs;
 
@@ -17,7 +18,7 @@ use rusqlite::Connection;
 
 /// Version of the schema this build expects. A database with a newer version
 /// than this is reported, never silently downgraded.
-pub const SCHEMA_VERSION: i32 = 2;
+pub const SCHEMA_VERSION: i32 = 3;
 
 struct Migration {
     version: i32,
@@ -32,6 +33,10 @@ const MIGRATIONS: &[Migration] = &[
     Migration {
         version: 2,
         sql: include_str!("migrations/002_test_run_provenance.sql"),
+    },
+    Migration {
+        version: 3,
+        sql: include_str!("migrations/003_runtime_components.sql"),
     },
 ];
 

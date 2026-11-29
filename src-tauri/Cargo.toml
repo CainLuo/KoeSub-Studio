@@ -25,6 +25,9 @@ tauri-plugin-dialog = "2"
 # Blocking HTTP client: downloads run on the blocking pool, so no async stack.
 ureq = { version = "2", default-features = false, features = ["tls"] }
 sha2 = "0.10"
+tar = "0.4.46"
+flate2 = "1.1.11"
+zip = { version = "4.2.0", default-features = false, features = ["deflate"] }
 
 [dev-dependencies]
 # Window-less mock runtime, so the command tests can call `download_model`

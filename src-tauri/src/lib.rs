@@ -10,6 +10,8 @@ mod lab_commands;
 mod media;
 mod model_commands;
 mod project_commands;
+mod runtime_commands;
+mod runtimes;
 mod settings_commands;
 
 /// Loopback HTTP server and fixtures used only by the test suites.
@@ -85,6 +87,9 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         // Tracks in-flight model downloads so cancel reaches the worker.
         .manage(model_commands::DownloadRegistry::default())
+        // Same for runtime installs: one click, and a cancel that actually
+        // stops the running download.
+        .manage(runtime_commands::RuntimeRegistry::default())
         .setup(|app| {
             // The database is opened once per launch. A failure is recorded and
             // surfaced to the UI instead of blocking startup or faking writes.
@@ -130,7 +135,11 @@ pub fn run() {
             lab_commands::clear_test_runs,
             export_commands::write_subtitle_file,
             export_commands::plan_subtitle_export,
-            export_commands::export_subtitles
+            export_commands::export_subtitles,
+            runtime_commands::list_runtimes,
+            runtime_commands::install_runtime,
+            runtime_commands::cancel_runtime_install,
+            runtime_commands::remove_runtime
         ])
         .run(tauri::generate_context!())
         .expect("error while running the KoeSub Studio shell");

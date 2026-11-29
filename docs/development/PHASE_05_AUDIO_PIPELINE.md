@@ -2,6 +2,7 @@
 
 - 状态：`NOT_STARTED`
 - 依赖：Phase 2
+- 说明：运行时安装机制已于 2026-11-29 落地（ADR-024，llama.cpp 已进目录）。FFmpeg 尚未进目录：官方不发布 macOS 二进制，常见静态包是 GPL 构建，需要先写许可与来源的 ADR，再往 `runtimes.rs` 加条目。
 
 ## 目标
 

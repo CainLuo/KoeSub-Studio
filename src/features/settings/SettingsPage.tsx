@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import {
+  Boxes,
   CheckCircle2,
   Cpu,
   Database,
@@ -27,13 +28,15 @@ import { Badge } from "@/components/ui/Badge";
 import { Field, Input, Select } from "@/components/ui/Field";
 import { SegmentedControl, Switch } from "@/components/ui/Tabs";
 import { Modal } from "@/components/ui/Modal";
+import { RuntimesPanel } from "@/features/settings/RuntimesPanel";
 import { cn } from "@/lib/cn";
 
-type SectionId = "appearance" | "storage" | "inference" | "llm" | "privacy" | "about";
+type SectionId = "appearance" | "storage" | "runtime" | "inference" | "llm" | "privacy" | "about";
 
 const sections: Array<{ id: SectionId; label: string; icon: typeof Palette }> = [
   { id: "appearance", label: "外观", icon: Palette },
   { id: "storage", label: "存储", icon: Database },
+  { id: "runtime", label: "基础运行环境", icon: Boxes },
   { id: "inference", label: "推理与内存", icon: Cpu },
   { id: "llm", label: "本地翻译模型", icon: Languages },
   { id: "privacy", label: "隐私与输出", icon: ShieldCheck },
@@ -212,6 +215,8 @@ export function SettingsPage() {
               </div>
             </div>
           </Panel>
+
+          <RuntimesPanel />
 
           <Panel id="settings-inference">
             <PanelHeader

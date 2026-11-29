@@ -2,6 +2,20 @@
 
 所有重要变更记录在此。格式参考 Keep a Changelog，版本遵循语义化版本。
 
+## [Unreleased] — 2026-11-29（基础运行环境一键安装）
+
+### 新增
+
+- `src-tauri/src/runtimes.rs`：运行时目录。llama.cpp 构建 `b12843` 固定了 macOS arm64/x64、Linux x64、Windows x64 四个归档的 URL、字节数与实测 SHA-256；没有归档的平台报原因并禁用安装。
+- `src-tauri/src/runtime_commands.rs`：`install_runtime`（复用 `download_to_file` 的 Range 续传与摘要校验，解压到 `.staging-<version>`，确认 `llama-server` / `llama-cli` 齐全后 `rename` 并给 `0o755`）、`list_runtimes`（同时检查二进制是否仍在磁盘）、`cancel_runtime_install`、`remove_runtime`，进度事件 `runtime-install-progress`。
+- 迁移 v3 `runtime_components`（`SCHEMA_VERSION = 3`）与 `db/runtimes.rs`；重复安装覆盖同一行，移除只删应用自己解压且位于 `app_data_dir()/runtimes` 内的目录。
+- 依赖 `tar`、`flate2`、`zip`（纯 Rust，不调系统解压工具）；`unpack_in` / `enclosed_name` 拒绝绝对路径、`..` 与目录外链接（ADR-024）。
+- 前端：`runtimeService` / `runtimeStore`，设置页新增「基础运行环境」面板（版本、许可、下载体积、占用、路径、一键安装 / 取消 / 重新安装 / 移除、真实字节进度）。
+
+### 变更
+
+- 模型权重与运行时彻底分开：模型仍由用户在模型中心选择下载，运行时由应用自己下载、校验、解压与记录；浏览器预览报 `unavailable`，不假装已安装。
+
 ## [Unreleased] — 2026-11-29（批量导出到同一目录）
 
 ### 新增

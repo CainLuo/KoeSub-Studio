@@ -145,6 +145,21 @@
 - **影响**：新建项目必须在桌面应用中完成；Phase 11 的「另存为」需要另行申请 `dialog:allow-save` 与 fs 权限，不能复用本 ADR 的开放范围。
 - **替代方案（未采用）**：HTML `<input type="file">`（WebView 只给 `File` 对象，拿不到可持久化的绝对路径，且无法做原生目录选择）；`tauri-plugin-fs` + 手写路径输入（既不合规也不诚实）。
 
+## ADR-024：基础运行环境由应用一键下载安装，不随包分发
+
+- **背景**：Phase 4/5 需要 llama.cpp（GGUF 推理）与 FFmpeg（音频管线）。此前实际上的做法等于让用户自己去 GitHub 找构建、解压、放到 PATH，或者在应用里手工指路径：模型已经有应用内下载器（ADR-019），运行时却没有，界面上的 `Missing runtime dependency` 因此长期无法消除。规格 §1327 也把「模型权重、FFmpeg 和大型推理运行时独立管理」写成要求。
+- **决策**：
+  1. 运行时**不随包分发，首次使用时一键安装**：`runtimes.rs` 的目录固定上游构建号、每个平台的归档 URL、归档字节数与 SHA-256。目录里没有该平台归档就显示「该平台未提供」并禁用按钮，不退化成猜测或别的构建。
+  2. 安装复用模型下载器（ADR-019）：`Range` 续传、下载中写 `.part`、按钉住的摘要校验、成功后 `rename`。校验失败删归档且不写安装记录，取消保留 `.part` 以便继续。
+  3. 解压只写**暂存目录** `runtimes/<component>/.staging-<version>`：tar.gz 用 `tar` + `flate2`，zip 用 `zip`；`unpack_in` / `enclosed_name` 拒绝绝对路径、`..` 与指向目录外的链接，一次拒绝就整次安装失败。上游归档若只包一层版本目录就摊平，二进制落在安装根目录。
+  4. 只有 `llama-server` / `llama-cli`（Windows 为 `.exe`）全部存在时才把暂存目录 `rename` 成 `runtimes/<component>/<version>`，并给它们 `0o755`。缺一个就是失败，不记录、不留半套。
+  5. 安装记录写入新表 `runtime_components`（迁移 v3，`SCHEMA_VERSION = 3`）；`list_runtimes` 同时检查二进制仍在磁盘上，记录在而文件没了显示「文件缺失」，不显示「已安装」。
+  6. 移除只删应用自己安装、且路径位于 `app_data_dir()/runtimes` 内的目录，然后删记录；模型目录不受影响。
+  7. 许可与来源随界面展示：llama.cpp 为 MIT，归档里的 `LICENSE` 一并解压；`source_url` 指向固定 tag。
+  8. FFmpeg 暂不进目录：官方不发布 macOS 二进制，常见静态包是 GPL 构建，需要单独的许可与来源决定。机制已经通用，补 FFmpeg 是「加一个目录条目 + 一份 ADR」，不是改代码。
+- **影响**：新依赖 `tar`、`flate2`、`zip`（均 MIT/Apache，纯 Rust，不调系统解压工具）。新增命令 `list_runtimes` / `install_runtime` / `cancel_runtime_install` / `remove_runtime` 与进度事件 `runtime-install-progress`；迁移 v3。设置页新增「基础运行环境」面板。实验室的推理检查仍报 `Missing runtime dependency`，因为缺的是**适配器**（加载模型与生成字幕的代码），不是二进制。
+- **替代方案（未采用）**：把 llama.cpp 打进安装包（体积、每个架构一份、签名与公证成本高）；让用户填二进制路径（就是现状，要求用户自己找构建）；安装时执行上游脚本（不可审计、跨平台不可控）。
+
 ## ADR-023：字幕保存走系统对话框 + Rust 写入，只授予 `dialog:allow-save`
 
 - **背景**：导出一直用浏览器 `Blob` 下载，桌面应用里不会弹保存对话框，文件去向由 WebView 决定；`TESTING.md` B-09（原生保存后的编码/文件名）因此一直无法验证。

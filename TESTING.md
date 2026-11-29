@@ -11,7 +11,7 @@
 | 目的 | 命令 | 说明 |
 | --- | --- | --- |
 | Rust 全部单元/集成测试 | `cd src-tauri && cargo test --lib` | 含命令层测试（`MockRuntime` 无窗口 App + 内存 SQLite + 本地 HTTP 服务端） |
-| 需要外部网络的测试 | `cd src-tauri && cargo test --lib --ignored network` | 真实 Hugging Face Range 续传；无网络时跳过属预期 |
+| 需要外部网络的测试 | `cd src-tauri && cargo test --lib -- --ignored network` | 从 GitHub 真实安装 llama.cpp 并执行 `llama-server --version`（本机可过）；Hugging Face Range 续传有网络才过 |
 | 发布配置能否编译（不含 dev-dependencies） | `cd src-tauri && cargo build --lib` | 泛型命令、能力声明、插件注册 |
 | TypeScript 严格类型 | `npx tsc -b` | 0 错误才算通过 |
 | 前端生产构建 | `npm run build` | `tsc -b && vite build` |
@@ -59,6 +59,10 @@
 | A-32 | Rust · 批量导出 | 整批写入同一目录且逐个内容正确、暂存文件已改名不残留；已有同名文件未确认时整批拒绝且原文件不变、确认后覆盖；`../x.srt` 被拒且目录外无文件；重名（忽略大小写）与不存在的目录都不写任何文件；空批次与空目录被拒 | `export_commands::tests::*` |
 | A-33 | 前端 · 批量导出 | `plan_subtitle_export` 只返回会被覆盖的名字且不调用写入；`export_subtitles` 收到目录、文件与 `overwrite`；浏览器预览逐个下载、不发命令；覆盖拒绝的错误原样抛出 | `src/services/exportService.test.ts` |
 | A-34 | 前端 · 文件名模板 | 空前缀保留默认名，非空前缀去空格后接在变体名前 | `src/domain/srt.test.ts`（`subtitleFileName`） |
+| A-35 | Rust · 运行时目录 | 每个条目都有 64 位十六进制摘要、非零体积且 URL 指向同名归档；未覆盖平台报原因而不是返回别的构建；Windows 期望 `.exe` + zip、Unix 期望无扩展名 + tar.gz；本机解析到自己平台的构建 | `runtimes::tests::*` |
+| A-36 | Rust · 运行时安装 | tar.gz 摊平包装目录并给二进制 `0o755`、zip 无包装目录、缺二进制拒绝且不留暂存与安装目录、`../x` 条目被拒且不越界、摘要不符无安装无归档、取消是 `cancelled` 且不落目录 | `runtime_commands::tests::*` |
+| A-37 | Rust · 运行时记录与视图 | 表往返、重复 upsert 不增行、`find`/`delete`；二进制齐全才算 `installed`、缺一个为 `missing`、无记录 `not_installed`、无平台构建 `unsupported` | `db::runtimes::tests::*`、`runtime_commands::tests::a_view_*` |
+| A-38 | 前端 · 运行时 | 浏览器 `listRuntimes` 抛 `RuntimeServiceUnavailableError`；`install_runtime` 传 `componentId`；取消与失败的 `kind` 可区分；进度事件名正确；store 的 `unavailable / ready / failed`、进度写入、取消文案、移除后回到 `not_installed` | `src/services/runtimeService.test.ts`、`src/store/runtimeStore.test.ts` |
 
 ### 1.1 待补自动化（B）
 
@@ -85,6 +89,7 @@
 | M-11 | 设置持久化 · 浏览器 | `npm run dev` 改主题 → 刷新 | 保留（浏览器预览存 localStorage，不写数据库） | 待人工 |
 | M-12 | 模型实验室 · 兼容性体检 | 桌面应用 → 实验室 → 选已安装变体 → 运行兼容性测试 | 日志逐条列出平台 / 安装记录 / 文件 / GGUF 头部 / 量化 / 内存 / 后端 / 推理运行时；历史新增一条「文件体检 · 失败」，失败原因说明缺运行时；所有推理指标为 `—` | 待人工 |
 | M-12b | 模型实验室 · 推理测试 | 同上，切到「推理测试」→ 选音频 → 运行 | 立即失败并返回 `Missing runtime dependency`；进度不冒进到 100%；历史不新增记录 | 待人工 |
+| M-21 | 基础运行环境 · 一键安装 | 设置 → 基础运行环境 → 「一键安装」 | 进度按真实字节增长；完成后显示「已安装」、版本 `b12843`、占用与安装目录；再次打开应用仍是已安装；「移除」后目录消失且回到「未安装」；断网时显示真实失败原因，`runtimes/llama-cpp/*.part` 保留以便继续 | 待人工 |
 | M-20 | 字幕导出 · 批量目录 | 编辑器 → 导出字幕 → 切到「同一目录」→ 选择目录 → 填前缀（如 `EP01`）→ 导出 | 目录里出现 `EP01.japanese.srt` 等文件，内容与预览一致；同名文件已存在时先提示列出文件名，点「覆盖并导出」才写入；「取消」不动任何文件；前缀含 `/` 时输入框下方变红且导出按钮禁用 | 待人工 |
 | M-19 | 字幕导出 · 原生保存 | 编辑器 → 导出字幕 → 选一种变体 → 导出 | 弹系统保存对话框（默认名 `japanese.srt` 等）；选中位置后文件写入且内容与预览一致；取消不写文件、弹窗不关；toast 区分「已保存」与「已下载」 | 待人工 |
 | M-18 | 测试历史持久化 | 做一次体检 → 退出重开 → 打开历史 → 清空 → 再重开 | 记录重启后仍在；清空后重启不再出现；「导出全部」的 JSON 含 `dataSource: "inspection"` | 待人工 |

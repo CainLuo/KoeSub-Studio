@@ -600,3 +600,31 @@ cargo test --lib --ignored network -> FAILED: Unable to connect ... connection t
 
 - 系统目录选择器、前缀输入与「覆盖并导出」按钮的真实点击（`TESTING.md` M-20）：不做合成输入。
 - ASS / 纯文本格式、CRLF 换行与导出报告落盘：Phase 11 仍未实现。
+
+## 19. 基础运行环境一键安装（2026-11-29）
+
+环境：macOS 27.2.1 · Apple M2 Pro · node v24.22.3 / npm 11.19.1。
+
+### 19.1 命令结果
+
+| 命令 | 结果 |
+| --- | --- |
+| `cargo test --lib` | **72 passed / 2 ignored**（新增 `runtimes` 4 项、`runtime_commands` 7 项、`db::runtimes` 2 项） |
+| `cargo test --lib -- --ignored network_installs_the_pinned_llama_cpp_archive` | **passed**（7.19s）：从 GitHub 下载 `llama-b12843-bin-macos-arm64.tar.gz`，SHA-256 与目录里钉住的值一致，解压后 `llama-server --version` 正常执行 |
+| `cargo build --lib` | 退出码 0 |
+| `npm test` | **10 文件 54 passed**（886 ms） |
+| `npx tsc -b` | 退出码 0 |
+| `npm run build` | 退出码 0（`index-CYaZl-Eo.js` 487.48 kB / gzip 146.72 kB） |
+
+### 19.2 实测记录
+
+- 目录里四个平台的 SHA-256 都是先下载对应归档、用 `shasum -a 256` 量出来的（macos-arm64 `4804463f…`、macos-x64 `673affdd…`、ubuntu-x64 `742c6c06…`、win-cpu-x64 `53cc9a5e…`），不是抄发布说明。
+- 真实归档结构：tar.gz 只有一个顶层目录 `llama-b12843/`（安装后摊平），`LICENSE` 随包；Windows zip 是根目录平铺的 `.dll` + `.exe`。
+- 真实网络测试第一次因 GitHub 连接超时失败（与本机到 `huggingface.co` 的故障同源），第二次通过：失败时是真实网络错误被报出来，不是静默成功。
+- `downloads::network_real_source_supports_range_resume`（Hugging Face）仍失败：本机到 `huggingface.co` 连接超时。
+
+### 19.3 未覆盖
+
+- 设置页「一键安装」按钮的真实点击与进度条渲染（M-21），不做合成输入。
+- 真实网络下半途取消后的续传（单测覆盖了取消语义、`.part` 保留与摘要不符的清理）。
+- FFmpeg 不在目录里：未见官方 macOS 二进制，常见静态包是 GPL 构建，需要单独的许可与来源 ADR。

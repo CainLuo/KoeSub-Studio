@@ -251,6 +251,34 @@ export interface HardwareProfile {
   dataSource: "detected";
 }
 
+/**
+ * A local runtime the app installs itself (llama.cpp today). Mirrors
+ * `RuntimeView` in `src-tauri/src/runtime_commands.rs`.
+ *
+ * `missing` means a record exists but its binaries are gone, so the app must not
+ * claim it can run; `unsupported` means this platform has no pinned build and the
+ * install button stays disabled.
+ */
+export type RuntimeStatus = "installed" | "missing" | "not_installed" | "unsupported";
+
+export interface RuntimeComponent {
+  id: string;
+  name: string;
+  version: string;
+  license: string;
+  summary: string;
+  sourceUrl: string;
+  /** `<os>-<arch>` of the pinned build, or `null` when this platform has none. */
+  platform: string | null;
+  downloadBytes: number | null;
+  /** Why this platform cannot install, when it cannot. */
+  platformNote: string | null;
+  status: RuntimeStatus;
+  installedPath: string | null;
+  installedBytes: number | null;
+  installedAt: string | null;
+}
+
 export interface AppSettings {
   theme: "dark" | "light";
   density: "comfortable" | "compact";

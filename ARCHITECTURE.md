@@ -51,7 +51,7 @@ features  ──►  store  ──►  domain
 | `src/data/` | 模型目录（元数据，全部 `not_tested`） |
 | `src/fixtures/` | 示例项目/字幕/任务/测试历史，默认不加载（`VITE_DEMO_FIXTURES`） |
 | `src/store/` | 四个 zustand store，见下节 |
-| `src/services/` | `labService`（兼容性体检 + 推理占位）、`systemService`（`get_hardware_profile`）、`projectService`（项目/字幕 SQLite 命令桥）、`modelService`（模型下载/取消/删除与进度事件）、`dialogService`（原生文件/目录选择）、`mediaService`（路径存在性校验）、`exportService`（保存对话框 + `write_subtitle_file`；批量目录导出 `plan_subtitle_export` / `export_subtitles`）、`desktopBridge`（Tauri 运行时判定） |
+| `src/services/` | `labService`（兼容性体检 + 推理占位）、`systemService`（`get_hardware_profile`）、`projectService`（项目/字幕 SQLite 命令桥）、`modelService`（模型下载/取消/删除与进度事件）、`dialogService`（原生文件/目录选择）、`mediaService`（路径存在性校验）、`exportService`（保存对话框 + `write_subtitle_file`；批量目录导出 `plan_subtitle_export` / `export_subtitles`）、`runtimeService`（运行时安装/取消/移除与进度事件）、`desktopBridge`（Tauri 运行时判定） |
 | `src/features/` | 页面及其私有子组件 |
 | `src/lib/` | `cn`、时间/字节格式化、JSON/文本下载 |
 | `src-tauri/` | Tauri 配置、Rust 入口、能力声明、图标 |
@@ -135,6 +135,21 @@ EditorPage
 
 时间码解析 `parseTimecode` 支持 `HH:MM:SS,mmm` 与 `MM:SS.mmm`；非法输入回退到 store 原值，不写入坏数据。
 
+### 基础运行环境
+
+```text
+SettingsPage · RuntimesPanel
+  └─ runtimeStore.install(id)
+       └─ runtimeService.installRuntime → invoke("install_runtime")
+            └─ runtime_commands::install_archive
+                 ├─ downloads::download_to_file（Range 续传 / .part / SHA-256）
+                 ├─ 解压到 runtimes/<id>/.staging-<version>（tar.gz 或 zip，拒绝越界条目）
+                 ├─ 校验 llama-server / llama-cli 存在 → 0o755
+                 └─ rename 成 runtimes/<id>/<version> → runtime_components 行
+```
+
+`list_runtimes` 回读记录后还要确认二进制仍在磁盘，才返回 `installed`；记录在而文件没了是 `missing`。浏览器预览没有文件系统，报 `unavailable`。
+
 ## 7. 设计系统
 
 - CSS 变量定义在 `src/index.css`，通过 `@theme` 暴露给 Tailwind v4。
@@ -146,14 +161,14 @@ EditorPage
 
 ## 8. Tauri 边界
 
-- `src-tauri/src/lib.rs` 目前只有 `get_build_info`，返回版本、OS、架构、逻辑核数。
+- `src-tauri/src/lib.rs` 注册全部命令：构建信息与设备探测、项目/字幕、设置、模型下载、兼容性体检、字幕导出与运行时安装。运行时安装写在应用数据目录的 `runtimes/`，模型写在用户选的模型目录，两者互不影响。
 - `src/services/desktopBridge.ts` 用 `isTauri()` 判定运行环境；浏览器预览返回 `null`，**不会伪造桌面能力**。
 - 能力声明 `src-tauri/capabilities/default.json` 授予 `core:default`、`dialog:allow-open`、`dialog:allow-save`；未开放文件系统或 shell 权限，字幕落盘走自己的 `write_subtitle_file` / `export_subtitles` 命令（ADR-023）。
 - CSP 暂为 `null`（Phase 1 本地资源）。接入模型下载器前需评估网络权限与 CSP。
 
 ## 9. 性能与可维护性约束
 
-- 页面级代码分割尚未启用；当前单个 bundle ≈ 486 KB（gzip 146 KB），Phase 2 接入重型依赖后再按路由懒加载。
+- 页面级代码分割尚未启用；当前单个 bundle ≈ 487 KB（gzip 147 KB），接入重型依赖后再按路由懒加载。
 - 长列表使用轻量渲染；Phase 2 项目超过千条字幕时引入虚拟滚动。
 - 所有动画尊重 `prefers-reduced-motion` 与应用内「减少动画」。
 - 新增模型不得硬编码在 UI 中，必须进入 `modelCatalog` 并通过统一 `ModelRecord` 消费。

@@ -13,6 +13,7 @@ import { NotFoundPage } from "@/features/system/NotFoundPage";
 import { useAppStore } from "@/store/appStore";
 import { useModelStore } from "@/store/modelStore";
 import { useProjectStore } from "@/store/projectStore";
+import { useRuntimeStore } from "@/store/runtimeStore";
 import { useSystemStore } from "@/store/systemStore";
 
 export function App() {
@@ -21,6 +22,7 @@ export function App() {
   const detectHardware = useSystemStore((state) => state.detect);
   const hydrateProjects = useProjectStore((state) => state.hydrate);
   const hydrateModels = useModelStore((state) => state.hydrate);
+  const hydrateRuntimes = useRuntimeStore((state) => state.hydrate);
 
   // Probe once per launch; the store reports why detection is unavailable
   // instead of falling back to a cached or invented profile.
@@ -45,6 +47,12 @@ export function App() {
   useEffect(() => {
     void hydrateModels();
   }, [hydrateModels]);
+
+  // Runtime install state comes from `runtime_components` rows plus a check that
+  // the binaries are still on disk, never from the catalogue alone.
+  useEffect(() => {
+    void hydrateRuntimes();
+  }, [hydrateRuntimes]);
 
   useEffect(() => {
     const root = document.documentElement;

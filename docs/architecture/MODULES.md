@@ -49,6 +49,12 @@ features ─► store ─► domain
 - 订阅器检测 `cues` 引用变化，300 ms 合并后调用 `saveProjectCues`；快照在排队时捕获，切换项目不会串写。
 - `addProject` 不切换 activeProject（ADR-006）。
 
+### `runtimeStore`
+- 运行时安装状态：`hydrate()` 调 `list_runtimes`，`status` 为 `idle / loading / ready / unavailable / failed`；浏览器预览直接 `unavailable`，不发命令。
+- `install(id)` 先订阅 `runtime-install-progress`，再调 `install_runtime`；进度只来自后端事件，安装结束不论成败都取消订阅。
+- 取消写「已取消，可继续」，真错误写后端原文；两者都不把条目改成 `installed`。
+- `remove(id)` 只在后端确认删除后改为 `not_installed`（ADR-024）。
+
 ### `modelStore`
 - 模型目录 + 真实安装状态：`hydrate()` 调用 `list_model_files`，只有存在 `model_files` 行的变体才 `installed: true`（ADR-019）。
 - `downloads` 保存 `model-download-progress` 推送的真实字节进度；没有下载定时器或推算进度。
@@ -62,6 +68,7 @@ features ─► store ─► domain
 | --- | --- | --- |
 | `labService.ts` | 兼容性体检调 `run_compatibility_test`（真实文件检查）；推理仍是占位，抛 `EngineUnavailableError` | 不得伪造任何推理指标；体检记录标 `inspection` |
 | `exportService.ts` | 桌面弹保存对话框并调 `write_subtitle_file`；批量导出先 `plan_subtitle_export` 再 `export_subtitles`；浏览器回退下载 | 取消不写文件；不做格式/编码改写（BOM 已在 `buildSrt`）；覆盖确认由界面先问、后端再独立拒绝一次 |
+| `runtimeService.ts` | 运行时目录与安装：`list_runtimes`、`install_runtime`、`cancel_runtime_install`、`remove_runtime` 与 `runtime-install-progress` 事件 | 浏览器抛 `RuntimeServiceUnavailableError`；`cancelled` 与 `failed` 用 `kind` 区分，不靠消息文本；不推算进度（ADR-024） |
 | `systemService.ts` | 调用 `get_hardware_profile` 并映射契约；浏览器内抛 `HardwareProbeUnavailableError`；另导出 WebView 报告的逻辑核心数 | 不得填写型号、内存、GPU 或加速后端；未报告字段保持 `null` |
 | `projectService.ts` | 项目与字幕的 SQLite 命令桥：`list_projects`、`create_project`、`load_project_cues`、`save_project_cues` | 浏览器内抛 `PersistenceUnavailableError`，不假装已保存 |
 | `settingsService.ts` | 设置快照的持久化：桌面走 `load_settings` / `save_settings`，浏览器预览走 `localStorage` | 只保留当前 `AppSettings` 认识的键；空快照返回空对象，不拿默认值冒充已保存（ADR-020） |
@@ -99,7 +106,7 @@ features ─► store ─► domain
 | `lab` | `ModelLabPage` | `LabConfigPanel`、`LabResultPanel`、`ComparePanel`、`HistoryPanel`、`useLabRunner`、`labConfig` |
 | `review` | `ReviewPage` | `AsrCompare` |
 | `editor` | `EditorPage` | `CueRow`、`QualityPanel`、`ExportModal` |
-| `settings` | `SettingsPage` | — |
+| `settings` | `SettingsPage` | `RuntimesPanel` |
 | `player` | — | `WaveformStrip`、`useMockPlayer` |
 
 ### 扩展指引

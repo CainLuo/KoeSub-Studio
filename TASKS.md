@@ -2,7 +2,7 @@
 
 > 更新时间：2026-11-29
 > 当前阶段：**Phase 11 — 导出（单文件另存 + 批量目录已完成，格式选项未开始）**
-> 阶段状态：**IN_PROGRESS**（Phase 2/3 实现完整待人工验收；Phase 4 第一半已完成，真实推理与真实模型未验证；Phase 11 剩 ASS / 纯文本 / CRLF）
+> 阶段状态：**IN_PROGRESS**（Phase 2/3 实现完整待人工验收；Phase 4 第一半已完成，推理适配器未接入；基础运行环境已可一键安装；Phase 11 剩 ASS / 纯文本 / CRLF）
 
 ## 0. 最新结论（2026-11-27 合规审查）
 
@@ -108,6 +108,15 @@
 - 验证：`cargo test --lib` 59 passed / 1 ignored；`cargo build --lib` 退出码 0；`npm test` 40 passed；`tsc -b` / `npm run build` 退出码 0（`index-DFWVydVy.js` 480.57 kB / gzip 144.83 kB）。详见 `TEST_REPORT.md` §18。
 - 未完成：真实目录选择与覆盖确认的人工点击（M-20）、ASS / 纯文本格式、CRLF 换行、导出报告落盘。
 
+### 0.11 基础运行环境一键安装（2026-11-29）
+
+- `src-tauri/src/runtimes.rs`：运行时目录固定 llama.cpp 构建 `b12843`，四个平台（macOS arm64/x64、Linux x64、Windows x64）各自的归档 URL、字节数与 SHA-256 都是实测后写下的；没有归档的平台报原因并禁用安装，不会回退到别的构建。
+- `src-tauri/src/runtime_commands.rs`：`install_runtime` 复用模型下载器（Range 续传、`.part`、摘要校验），解压到 `.staging-<version>`（tar.gz / zip，`unpack_in` / `enclosed_name` 拒绝越界条目），确认二进制齐全后 `rename` 并给 `0o755`；`list_runtimes` 同时检查二进制是否仍在磁盘上，`cancel_runtime_install` 与 `remove_runtime` 配套；进度事件 `runtime-install-progress`。
+- 迁移 v3：`runtime_components`（`SCHEMA_VERSION = 3`）；`db/runtimes.rs` 负责读写与删除。
+- 前端：`runtimeService`（浏览器抛 `RuntimeServiceUnavailableError`）、`runtimeStore`（`unavailable / ready / failed`，进度来自后端事件）、设置页新增「基础运行环境」面板（版本、许可、下载体积、占用、路径、安装时间、一键安装 / 取消 / 重新安装 / 移除）。
+- 真实验证：`cargo test --lib -- --ignored network_installs_the_pinned_llama_cpp_archive` 从 GitHub 下载 16.2 MiB 归档、SHA-256 与钉住值一致、解压后 `llama-server --version` 正常执行（7.19s）。
+- 未完成：FFmpeg 未进目录（官方不发 macOS 二进制、静态包是 GPL 构建，需要单独 ADR）；推理适配器仍未接入，实验室依旧报 `Missing runtime dependency`。
+
 ## 1. 当前完成位置
 
 Phase 1 全部子任务已完成：
@@ -149,7 +158,8 @@ Phase 1 全部子任务已完成：
 
 ## 3. 尚未完成 / 已知限制
 
-- 真实 ASR、VAD、对齐、翻译均未实现（按计划属于 Phase 4–9）。
+- 真实 ASR、VAD、对齐、翻译均未实现（按计划属于 Phase 4–9）；推理适配器是下一个卡点，运行时本身已可一键安装。
+- 基础运行环境：llama.cpp 已可一键安装（四个平台都钉了实测 SHA-256，macOS arm64 真实安装并执行过 `llama-server --version`）；FFmpeg 尚未进目录（官方不发 macOS 二进制，静态包是 GPL 构建，需单独 ADR）。
 - 模型下载器已实现（`download_model`），但**真实模型拉取未验证**：本机到 `huggingface.co` 超时；实验室推理引擎仍未实现，运行返回 `Missing runtime dependency`。
 - 设备检测只有 macOS 实机验证；Windows 探测分支编译通过但未在 Windows 运行。
 - 原生文件选择已接入（文件与目录），但未做人工点击验收：选择器在真实窗口中打开/取消需要人工确认一次。
@@ -169,7 +179,7 @@ Phase 1 全部子任务已完成：
 
 0. **P0 数据诚实纠偏** —— 已于 2026-11-27 完成，见 §0.1。
 1. **在有网络的环境里真实下载一次** `Qwen3-4B-Q4_K_M.gguf`（2.33 GiB，SHA-256 已核对），确认进程内进度事件、重启后 `model_files` 行与界面状态一致；本机到 `huggingface.co` 超时，这一步未能完成。
-2. **Phase 4 后半：先定引擎 ADR 再写代码**：选一个可分发、许可允许的运行时（llama.cpp 绑定 vs 随包 sidecar），写 ADR（二进制体积、许可证、macOS 公证、Windows 签名、Metal 与 CPU 回退）后才能开工；没有这个决策就不应该开始接引擎。
+2. **Phase 4 后半：用已安装的 `llama-server` 接推理适配器**：运行时分发已由 ADR-024 定下并实现（不随包、一键安装、钉住摘要），下一步是启动子进程加载 GGUF、拿回真实输出并写入 `dataSource: "engine"` 的记录；先做一条最短纵切（一个固定提示词、一个已安装的 Qwen3-4B），再扩到字幕翻译。
 3. **Phase 9：llama.cpp 本地翻译纵切**（依赖已下载的 Qwen3-4B）：用真实模型生成一条字幕译文并记录耗时与内存，结果以 `dataSource: "engine"` 写入 `test_runs`，不回退远程。
 4. 清理剩余未验证的模型来源：没有可核对 SHA-256 的条目必须标记「来源待验证」并禁止下载（当前除 Qwen3-4B 外全部如此）。
 5. 有网络时用真实 `Qwen3-4B-Q4_K_M.gguf` 跑一次体检，确认真实 GGUF 的元数据规模（tokenizer 数组）不会触发 64 MB 上限。
