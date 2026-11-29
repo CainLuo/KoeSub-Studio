@@ -61,7 +61,7 @@ features ─► store ─► domain
 | 文件 | 职责 | 注意 |
 | --- | --- | --- |
 | `labService.ts` | 兼容性体检调 `run_compatibility_test`（真实文件检查）；推理仍是占位，抛 `EngineUnavailableError` | 不得伪造任何推理指标；体检记录标 `inspection` |
-| `exportService.ts` | 桌面弹保存对话框并调 `write_subtitle_file`；浏览器回退下载 | 取消不写文件；不做格式/编码改写（BOM 已在 `buildSrt`） |
+| `exportService.ts` | 桌面弹保存对话框并调 `write_subtitle_file`；批量导出先 `plan_subtitle_export` 再 `export_subtitles`；浏览器回退下载 | 取消不写文件；不做格式/编码改写（BOM 已在 `buildSrt`）；覆盖确认由界面先问、后端再独立拒绝一次 |
 | `systemService.ts` | 调用 `get_hardware_profile` 并映射契约；浏览器内抛 `HardwareProbeUnavailableError`；另导出 WebView 报告的逻辑核心数 | 不得填写型号、内存、GPU 或加速后端；未报告字段保持 `null` |
 | `projectService.ts` | 项目与字幕的 SQLite 命令桥：`list_projects`、`create_project`、`load_project_cues`、`save_project_cues` | 浏览器内抛 `PersistenceUnavailableError`，不假装已保存 |
 | `settingsService.ts` | 设置快照的持久化：桌面走 `load_settings` / `save_settings`，浏览器预览走 `localStorage` | 只保留当前 `AppSettings` 认识的键；空快照返回空对象，不拿默认值冒充已保存（ADR-020） |

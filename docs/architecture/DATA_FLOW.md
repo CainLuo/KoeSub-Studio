@@ -78,7 +78,10 @@ EditorPage
   ├─ 合并：与下一条合并，endMs 取后者，issues 去重
   ├─ 插入/删除：重排 order
   ├─ 撤销/重做：past/future 快照
-  └─ 导出：buildSrt（跳过空变体）→ Blob 下载
+  └─ 导出：buildSrt（跳过空变体）
+       ├─ 逐个另存：save() → write_subtitle_file
+       ├─ 同一目录：plan_subtitle_export（列出重名）→ export_subtitles
+       └─ 浏览器预览：Blob 下载
 ```
 
 ## 6. 质量检查

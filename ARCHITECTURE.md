@@ -51,7 +51,7 @@ features  ──►  store  ──►  domain
 | `src/data/` | 模型目录（元数据，全部 `not_tested`） |
 | `src/fixtures/` | 示例项目/字幕/任务/测试历史，默认不加载（`VITE_DEMO_FIXTURES`） |
 | `src/store/` | 四个 zustand store，见下节 |
-| `src/services/` | `labService`（兼容性体检 + 推理占位）、`systemService`（`get_hardware_profile`）、`projectService`（项目/字幕 SQLite 命令桥）、`modelService`（模型下载/取消/删除与进度事件）、`dialogService`（原生文件/目录选择）、`mediaService`（路径存在性校验）、`exportService`（保存对话框 + `write_subtitle_file`）、`desktopBridge`（Tauri 运行时判定） |
+| `src/services/` | `labService`（兼容性体检 + 推理占位）、`systemService`（`get_hardware_profile`）、`projectService`（项目/字幕 SQLite 命令桥）、`modelService`（模型下载/取消/删除与进度事件）、`dialogService`（原生文件/目录选择）、`mediaService`（路径存在性校验）、`exportService`（保存对话框 + `write_subtitle_file`；批量目录导出 `plan_subtitle_export` / `export_subtitles`）、`desktopBridge`（Tauri 运行时判定） |
 | `src/features/` | 页面及其私有子组件 |
 | `src/lib/` | `cn`、时间/字节格式化、JSON/文本下载 |
 | `src-tauri/` | Tauri 配置、Rust 入口、能力声明、图标 |
@@ -124,9 +124,13 @@ EditorPage
   ├─ QualityPanel → analyzeSubtitleQuality(cues)
   └─ ExportModal
        ├─ buildSrt(cues, variant, withBom)
-       └─ exportService.saveSubtitleFile
-            ├─ 桌面：save() 选位置 → invoke("write_subtitle_file")
-            └─ 浏览器预览：downloadTextFile → Blob + <a download>
+       ├─ 逐个另存：exportService.saveSubtitleFile
+       │    ├─ 桌面：save() 选位置 → invoke("write_subtitle_file")
+       │    └─ 浏览器预览：downloadTextFile → Blob + <a download>
+       └─ 同一目录：exportService.planSubtitleExport → exportSubtitleBatch
+            ├─ 桌面：pickDirectory() → invoke("plan_subtitle_export")
+            │    → 重名时确认 → invoke("export_subtitles")（暂存 .part 后 rename）
+            └─ 浏览器预览：逐个 downloadTextFile（没有目录选择器）
 ```
 
 时间码解析 `parseTimecode` 支持 `HH:MM:SS,mmm` 与 `MM:SS.mmm`；非法输入回退到 store 原值，不写入坏数据。
@@ -144,7 +148,7 @@ EditorPage
 
 - `src-tauri/src/lib.rs` 目前只有 `get_build_info`，返回版本、OS、架构、逻辑核数。
 - `src/services/desktopBridge.ts` 用 `isTauri()` 判定运行环境；浏览器预览返回 `null`，**不会伪造桌面能力**。
-- 能力声明 `src-tauri/capabilities/default.json` 授予 `core:default`、`dialog:allow-open`、`dialog:allow-save`；未开放文件系统或 shell 权限，字幕落盘走自己的 `write_subtitle_file` 命令（ADR-023）。
+- 能力声明 `src-tauri/capabilities/default.json` 授予 `core:default`、`dialog:allow-open`、`dialog:allow-save`；未开放文件系统或 shell 权限，字幕落盘走自己的 `write_subtitle_file` / `export_subtitles` 命令（ADR-023）。
 - CSP 暂为 `null`（Phase 1 本地资源）。接入模型下载器前需评估网络权限与 CSP。
 
 ## 9. 性能与可维护性约束

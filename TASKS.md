@@ -1,8 +1,8 @@
 # TASKS
 
-> 更新时间：2026-11-28
-> 当前阶段：**Phase 4 — 模型测试中心后端（兼容性体检与测试记录已完成，推理引擎未接入）**
-> 阶段状态：**IN_PROGRESS**（Phase 2/3 实现完整待人工验收；Phase 4 第一半已完成，真实推理与真实模型未验证）
+> 更新时间：2026-11-29
+> 当前阶段：**Phase 11 — 导出（单文件另存 + 批量目录已完成，格式选项未开始）**
+> 阶段状态：**IN_PROGRESS**（Phase 2/3 实现完整待人工验收；Phase 4 第一半已完成，真实推理与真实模型未验证；Phase 11 剩 ASS / 纯文本 / CRLF）
 
 ## 0. 最新结论（2026-11-27 合规审查）
 
@@ -99,6 +99,15 @@
 - 验证：`cargo test --lib` 54 passed / 1 ignored；`cargo build --lib` 退出码 0；`npm test` 34 passed；`tsc -b` / `npm run build` 退出码 0（`index-CTipOE_3.js` 476.82 kB / gzip 143.88 kB）。详见 `TEST_REPORT.md` §17。
 - 未完成：系统保存对话框的人工点击（M-19）、播放器里实际显示、批量导出与 ASS/CRLF。
 
+### 0.10 批量导出到同一目录（2026-11-29，Phase 11 第二切片）
+
+- 新命令 `plan_subtitle_export(directory, files)`：只返回目录里会被覆盖的文件名，不写任何东西，供界面先确认。
+- 新命令 `export_subtitles(directory, files, overwrite)`：整批写进一个目录；每个文件先写成隐藏的 `.<name>.koesub-part` 再 `rename`，失败不留半截文件；文件名拒绝 `/`、`\`、`..`，整批不允许重名（忽略大小写），目录不存在时报错而不自动创建；已有同名文件且未确认时整批拒绝。
+- 设置新增 `exportFileNamePrefix`（随设置快照存 SQLite / localStorage，不需要迁移）：批量导出时拼成 `EP01.japanese.srt` 这类文件名，空值保留默认名。
+- `ExportModal` 新增「保存方式」：逐个另存（原行为）/ 同一目录；后者可选目录、改前缀、预览将写入的文件名，检测到重名时列出文件并等「覆盖并导出」，前缀含 `/` 或 `\` 时按钮禁用。
+- 验证：`cargo test --lib` 59 passed / 1 ignored；`cargo build --lib` 退出码 0；`npm test` 40 passed；`tsc -b` / `npm run build` 退出码 0（`index-DFWVydVy.js` 480.57 kB / gzip 144.83 kB）。详见 `TEST_REPORT.md` §18。
+- 未完成：真实目录选择与覆盖确认的人工点击（M-20）、ASS / 纯文本格式、CRLF 换行、导出报告落盘。
+
 ## 1. 当前完成位置
 
 Phase 1 全部子任务已完成：
@@ -146,8 +155,8 @@ Phase 1 全部子任务已完成：
 - 原生文件选择已接入（文件与目录），但未做人工点击验收：选择器在真实窗口中打开/取消需要人工确认一次。
 - 项目、字幕、模型安装记录、设置（ADR-020）与测试记录（ADR-022）均已写入 SQLite；但测试记录目前只有兼容性体检（`inspection`），`engine` 来源仍无实现。
 - 模型实验室仍无推理引擎：体检能证明文件在且格式/量化对得上，不能证明模型能推理。
-- 导出：桌面应用已改用系统保存对话框（`dialog:allow-save` + `write_subtitle_file`，ADR-023），浏览器预览仍为下载；批量目录导出与 ASS/CRLF 尚未实现。
-- 自动化测试：Rust 33 项（含命令层端到端）+ 前端 28 项；Playwright / 端到端与界面渲染仍未引入，真实窗口操作只能人工。
+- 导出：桌面应用用系统保存对话框（`dialog:allow-save` + `write_subtitle_file`）逐个另存，或选一个目录批量写入（`export_subtitles`，含文件名前缀与覆盖确认，ADR-023）；浏览器预览仍为下载。ASS / 纯文本与 CRLF 尚未实现。
+- 自动化测试：Rust 59 项（含命令层端到端）+ 前端 40 项；Playwright / 端到端与界面渲染仍未引入，真实窗口操作只能人工。
 - macOS 公证、Windows 代码签名、自动更新未开始。
 
 ## 4. 当前阻塞
@@ -164,7 +173,7 @@ Phase 1 全部子任务已完成：
 3. **Phase 9：llama.cpp 本地翻译纵切**（依赖已下载的 Qwen3-4B）：用真实模型生成一条字幕译文并记录耗时与内存，结果以 `dataSource: "engine"` 写入 `test_runs`，不回退远程。
 4. 清理剩余未验证的模型来源：没有可核对 SHA-256 的条目必须标记「来源待验证」并禁止下载（当前除 Qwen3-4B 外全部如此）。
 5. 有网络时用真实 `Qwen3-4B-Q4_K_M.gguf` 跑一次体检，确认真实 GGUF 的元数据规模（tokenizer 数组）不会触发 64 MB 上限。
-6. Phase 11 剩余：`export_subtitles` 批量写同一目录（文件名模板、覆盖确认、导出报告），以及 ASS / 纯文本 / CRLF。
+6. Phase 11 剩余：ASS / 纯文本格式、CRLF 换行选项、导出报告落盘。批量目录导出、文件名前缀与覆盖确认已于 2026-11-29 完成（§0.10）。
 
 ## 6. 禁止事项提醒
 

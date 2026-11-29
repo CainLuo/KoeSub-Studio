@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildSrt } from "@/domain/srt";
+import { buildSrt, subtitleFileName } from "@/domain/srt";
 import type { SubtitleCue } from "@/domain/types";
 
 function cue(input: Partial<SubtitleCue> & { id: string }): SubtitleCue {
@@ -43,5 +43,16 @@ describe("buildSrt", () => {
   it("writes a BOM only when asked", () => {
     expect(buildSrt([hello], "japanese").startsWith("\uFEFF")).toBe(false);
     expect(buildSrt([hello], "japanese", true).startsWith("\uFEFF")).toBe(true);
+  });
+});
+
+describe("subtitleFileName", () => {
+  it("keeps the default name when the prefix is empty or blank", () => {
+    expect(subtitleFileName("japanese", "")).toBe("japanese.srt");
+    expect(subtitleFileName("bilingual", "   ")).toBe("japanese_chinese.srt");
+  });
+
+  it("prefixes the variant name, trimmed", () => {
+    expect(subtitleFileName("chinese", " EP01 ")).toBe("EP01.chinese.srt");
   });
 });

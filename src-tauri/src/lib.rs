@@ -128,7 +128,9 @@ pub fn run() {
             lab_commands::run_compatibility_test,
             lab_commands::list_test_runs,
             lab_commands::clear_test_runs,
-            export_commands::write_subtitle_file
+            export_commands::write_subtitle_file,
+            export_commands::plan_subtitle_export,
+            export_commands::export_subtitles
         ])
         .run(tauri::generate_context!())
         .expect("error while running the KoeSub Studio shell");

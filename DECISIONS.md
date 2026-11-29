@@ -154,7 +154,9 @@
   3. 父目录不存在或目标是目录时直接报错，不自动建目录（用户找不到自己没选过的目录）。
   4. 能力文件只新增 `dialog:allow-save`，不引入 `fs` 插件：写文件走我们自己的命令，权限面比开放 `fs:allow-write` 小。
   5. 浏览器预览没有系统对话框，仍然下载；界面文案区分「已保存」与「已下载」。
-- **影响**：`ExportModal` 的导出变为异步（逐个变体弹对话框，取消则停止后续），按钮在写入时禁用；新增 `src/services/exportService.ts`。批量写到同一目录仍属 Phase 11 的 `export_subtitles`。
+  6. 批量导出（后续补充）：`export_subtitles(directory, files, overwrite)` 一次写同一目录；每个文件先写成隐藏的 `.<name>.koesub-part` 再 `rename`，中途失败不会留下半截字幕；文件名必须是裸名（拒绝 `/`、`\\`、`..`），整批不允许重名（忽略大小写），目录不存在时不自动创建；目录里已有同名文件且未确认时整批拒绝，确认后才覆盖。`plan_subtitle_export` 只返回会被覆盖的名字，不写任何东西。
+  7. 批量导出的文件名前缀存进设置快照（`exportFileNamePrefix`），`settings` 表是 key/value JSON，不需要新迁移；前缀只在前端拼接，含 `/` 或 `\\` 时禁用导出按钮，后端仍会独立拒绝。
+- **影响**：`ExportModal` 的导出变为异步（逐个变体弹对话框，取消则停止后续），按钮在写入时禁用；新增 `src/services/exportService.ts`。批量写到同一目录由 `export_subtitles` 承担，未实现部分只剩 ASS / 纯文本与 CRLF。
 - **替代方案（未采用）**：`@tauri-apps/plugin-fs` 的 `writeTextFile`（需要更宽的 `fs` 权限）；前端直接 `Blob` + `download`（就是现状，无法选位置）。
 
 ## ADR-022：兼容性体检只报告实测，`test_runs` 增加 `inspection` 来源

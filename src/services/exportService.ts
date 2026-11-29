@@ -49,3 +49,49 @@ export async function saveSubtitleFile(
 export function canChooseSaveLocation(): boolean {
   return isTauri();
 }
+
+/** One file of a batch export: a bare name plus the exact bytes to write. */
+export interface ExportFile {
+  fileName: string;
+  contents: string;
+}
+
+export type BatchExportResult =
+  | { mode: "directory"; directory: string; written: Array<{ path: string; bytes: number }> }
+  | { mode: "download" };
+
+/**
+ * Names that a batch export into `directory` would replace. Nothing is written,
+ * so the UI can ask before overwriting.
+ */
+export async function planSubtitleExport(
+  directory: string,
+  files: ExportFile[],
+): Promise<string[]> {
+  const plan = await invoke<{ directory: string; existing: string[] }>("plan_subtitle_export", {
+    directory,
+    files,
+  });
+  return plan.existing;
+}
+
+/**
+ * Writes the whole batch into one directory. The browser preview has no folder
+ * picker, so it downloads each file rather than pretending to choose a folder.
+ */
+export async function exportSubtitleBatch(
+  directory: string,
+  files: ExportFile[],
+  overwrite: boolean,
+): Promise<BatchExportResult> {
+  if (!isTauri()) {
+    for (const file of files) downloadTextFile(file.fileName, file.contents);
+    return { mode: "download" };
+  }
+
+  const result = await invoke<{
+    directory: string;
+    written: Array<{ bytes: number; path: string }>;
+  }>("export_subtitles", { directory, files, overwrite });
+  return { mode: "directory", directory: result.directory, written: result.written };
+}

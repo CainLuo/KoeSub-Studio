@@ -14,5 +14,6 @@ export const defaultSettings: AppSettings = {
   llmTemperature: 0.3,
   llmTimeoutSeconds: 120,
   srtBom: false,
+  exportFileNamePrefix: "",
   reduceMotion: false,
 };

@@ -2,6 +2,19 @@
 
 所有重要变更记录在此。格式参考 Keep a Changelog，版本遵循语义化版本。
 
+## [Unreleased] — 2026-11-29（批量导出到同一目录）
+
+### 新增
+
+- `src-tauri/src/export_commands.rs`：`plan_subtitle_export(directory, files)` 只返回会被覆盖的文件名；`export_subtitles(directory, files, overwrite)` 把整批字幕写进用户选定的一个目录。每个文件先写成隐藏的 `.<name>.koesub-part` 再 `rename`，失败不留半截文件；文件名拒绝路径分隔符与 `..`、整批不允许重名、目录不存在时报错而不创建；已有同名文件且未确认时整批拒绝，确认后才覆盖（ADR-023 §6）。
+- `src/services/exportService.ts`：`planSubtitleExport` / `exportSubtitleBatch`；浏览器预览没有目录选择器，改为逐个下载而不是假装选了目录。
+- `AppSettings.exportFileNamePrefix`：批量导出的文件名前缀（例如 `EP01` → `EP01.japanese.srt`），随设置快照持久化，空值保留默认文件名。
+- 测试：`export_commands::tests` 新增 5 项（整批写入与暂存文件清理、未确认不覆盖/确认后覆盖、`../` 被拒、重名与缺失目录零写入、空批次）；`exportService.test.ts` 新增 4 项；`subtitleFileName` 2 项。
+
+### 变更
+
+- `ExportModal` 新增「保存方式」：逐个另存（原行为）或同一目录。同一目录模式可选文件夹、编辑文件名前缀、并列出将要写入的文件名；检测到重名时先列出文件并等待「覆盖并导出」，前缀含 `/` 或 `\\` 时按钮禁用。
+
 ## [Unreleased] — 2026-11-28（字幕原生保存）
 
 ### 新增

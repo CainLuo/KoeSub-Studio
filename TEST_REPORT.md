@@ -567,4 +567,36 @@ cargo test --lib --ignored network -> FAILED: Unable to connect ... connection t
 
 - 系统保存对话框本身（打开、默认名、取消按钮）需要人工点击：不做合成输入（`TESTING.md` M-19）。
 - 导出的 SRT 在 Jellyfin / Plex / VLC 里的实际显示未验证（无播放器环境）。
-- 批量导出到同一目录、文件名模板、覆盖确认、ASS / 纯文本与 CRLF 选项：仍属 Phase 11 未完成部分。
+- 批量导出到同一目录、文件名模板、覆盖确认：已于 2026-11-29 完成，见 §18；ASS / 纯文本与 CRLF 选项仍属 Phase 11 未完成部分。
+
+## 18. 批量导出到同一目录（2026-11-29，Phase 11 第二切片）
+
+环境：macOS 27.2.1 · Apple M2 Pro · node v24.22.3 / npm 11.19.1。
+
+### 18.1 命令结果
+
+| 命令 | 结果 |
+| --- | --- |
+| `cargo test --lib` | **59 passed / 1 ignored**（新增批量导出 5 项） |
+| `cargo build --lib` | 退出码 0，无警告 |
+| `npm test` | **8 文件 40 passed**（709 ms） |
+| `npx tsc -b` | 退出码 0 |
+| `npm run build` | 退出码 0（`index-DFWVydVy.js` 480.57 kB / gzip 144.83 kB） |
+
+### 18.2 实际断言
+
+| 断言 | 证据 |
+| --- | --- |
+| 整批写入同一目录 | 两个文件都出现在所选目录且内容逐字相等；`.ep01.japanese.srt.koesub-part` 不存在 |
+| 未确认不覆盖 | 已有文件内容仍为 `old`，命令返回含「已存在」的错误；`plan_subtitle_export` 先列出该名字 |
+| 确认后覆盖 | `overwrite: true` 后文件内容变为 `new` |
+| 路径逃逸被拒 | `../escaped.srt` 被拒，目录外没有生成文件 |
+| 重名与缺失目录零写入 | 重名（`a.srt` / `A.srt`）被拒且目录为空；不存在的目录被拒且不被创建 |
+| 空批次 / 空目录 | 分别返回「没有要导出的文件」与「没有选择导出目录」 |
+| 前端批量路径 | `plan_subtitle_export` 参数与返回值原样传递；`export_subtitles` 收到目录、文件与 `overwrite`；浏览器预览逐个下载且不发命令；覆盖拒绝的错误原样抛出 |
+| 文件名模板 | 空前缀 → `japanese.srt`；` EP01 ` → `EP01.chinese.srt` |
+
+### 18.3 未覆盖
+
+- 系统目录选择器、前缀输入与「覆盖并导出」按钮的真实点击（`TESTING.md` M-20）：不做合成输入。
+- ASS / 纯文本格式、CRLF 换行与导出报告落盘：Phase 11 仍未实现。

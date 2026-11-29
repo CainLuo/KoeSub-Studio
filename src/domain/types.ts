@@ -266,5 +266,7 @@ export interface AppSettings {
   llmTemperature: number;
   llmTimeoutSeconds: number;
   srtBom: boolean;
+  /** Prefix for batch export file names; empty means the default name. */
+  exportFileNamePrefix: string;
   reduceMotion: boolean;
 }

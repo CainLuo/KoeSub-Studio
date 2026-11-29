@@ -15,6 +15,15 @@ export const srtFileNames: Record<SrtVariant, string> = {
   bilingual: "japanese_chinese.srt",
 };
 
+/**
+ * Default name for a variant, optionally prefixed for a batch export:
+ * `ep01` becomes `ep01.japanese.srt`. An empty prefix keeps the plain name.
+ */
+export function subtitleFileName(variant: SrtVariant, prefix: string): string {
+  const trimmed = prefix.trim();
+  return trimmed ? `${trimmed}.${srtFileNames[variant]}` : srtFileNames[variant];
+}
+
 function cueText(cue: SubtitleCue, variant: SrtVariant): string {
   if (variant === "japanese") return cue.japanese.trim();
   if (variant === "chinese") return cue.chinese.trim();

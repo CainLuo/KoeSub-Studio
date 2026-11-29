@@ -15,7 +15,11 @@ vi.mock("@/domain/srt", () => ({
   downloadTextFile: (...args: unknown[]) => downloadMock(...args),
 }));
 
-import { saveSubtitleFile } from "@/services/exportService";
+import {
+  exportSubtitleBatch,
+  planSubtitleExport,
+  saveSubtitleFile,
+} from "@/services/exportService";
 
 function useDesktop(desktop: boolean) {
   if (desktop) {
@@ -85,5 +89,62 @@ describe("saveSubtitleFile", () => {
     await expect(saveSubtitleFile("japanese.srt", content)).rejects.toThrow(
       "保存目录不存在",
     );
+  });
+});
+
+const batch = [{ fileName: "ep01.japanese.srt", contents: content }];
+
+describe("batch export", () => {
+  beforeEach(() => {
+    saveMock.mockReset();
+    invokeMock.mockReset();
+    downloadMock.mockReset();
+    useDesktop(false);
+  });
+
+  it("asks the backend which names a batch would replace, without writing", async () => {
+    useDesktop(true);
+    invokeMock.mockResolvedValue({ directory: "/out", existing: ["ep01.japanese.srt"] });
+
+    await expect(planSubtitleExport("/out", batch)).resolves.toEqual(["ep01.japanese.srt"]);
+    expect(invokeMock).toHaveBeenCalledWith("plan_subtitle_export", {
+      directory: "/out",
+      files: batch,
+    });
+    expect(downloadMock).not.toHaveBeenCalled();
+  });
+
+  it("writes the whole batch into the chosen directory once overwrite is allowed", async () => {
+    useDesktop(true);
+    invokeMock.mockResolvedValue({
+      directory: "/out",
+      written: [{ path: "/out/ep01.japanese.srt", bytes: content.length }],
+    });
+
+    await expect(exportSubtitleBatch("/out", batch, true)).resolves.toEqual({
+      mode: "directory",
+      directory: "/out",
+      written: [{ path: "/out/ep01.japanese.srt", bytes: content.length }],
+    });
+    expect(invokeMock).toHaveBeenCalledWith("export_subtitles", {
+      directory: "/out",
+      files: batch,
+      overwrite: true,
+    });
+  });
+
+  it("downloads each file in the browser preview, which cannot pick a folder", async () => {
+    const result = await exportSubtitleBatch("/out", batch, false);
+
+    expect(result).toEqual({ mode: "download" });
+    expect(downloadMock).toHaveBeenCalledWith("ep01.japanese.srt", content);
+    expect(invokeMock).not.toHaveBeenCalled();
+  });
+
+  it("surfaces the overwrite refusal instead of claiming the batch was written", async () => {
+    useDesktop(true);
+    invokeMock.mockRejectedValue("这些文件已存在：ep01.japanese.srt。确认覆盖后才会写入。");
+
+    await expect(exportSubtitleBatch("/out", batch, false)).rejects.toThrow("已存在");
   });
 });
