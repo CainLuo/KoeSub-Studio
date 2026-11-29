@@ -53,6 +53,7 @@ features ─► store ─► domain
 ### `runtimeStore`
 - 安装时从 `appStore.settings.downloadSource` 取下载源并传给后端；镜像只换传输，摘要仍由后端校验（ADR-025）。
 - 运行时安装状态：`hydrate()` 调 `list_runtimes`，`status` 为 `idle / loading / ready / unavailable / failed`；浏览器预览直接 `unavailable`，不发命令。
+- 一个组件可以有多个文件（FFmpeg 的 `ffmpeg` + `ffprobe`）：`RuntimeAsset.files` 逐个下载校验，`ArchiveKind::Raw` 直接落盘改名，安装记录仍是一行，`sha256` 是全部摘要的拼接（ADR-026）。
 - `install(id)` 先订阅 `runtime-install-progress`，再调 `install_runtime`；进度只来自后端事件，安装结束不论成败都取消订阅。
 - 取消写「已取消，可继续」，真错误写后端原文；两者都不把条目改成 `installed`。
 - 官方源真实失败时置 `mirrorFallbacks[id]` 并提供 `retryWithMirror`（切源 + 重试）；取消不置位。

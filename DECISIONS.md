@@ -162,6 +162,37 @@
 - **影响**：`AppSettings` 增加一个字段（设置是 JSON 快照，无迁移）；`install_runtime` 多一个参数；`modelStore.downloadVariant` 在发请求前重写 URL。`sha256` 未核对的变体仍然禁用，镜像不改变这一点。
 - **替代方案（未采用）**：自动探测或失败后自动切换（镜像失败会变成静默重试，用户不知道自己在用第三方代理）；把镜像域名做成可编辑设置（等于让用户把任意 URL 塞进下载链路）；只换模型不换运行时（运行时同样在 GitHub，卡住的原因一样）。
 
+## ADR-026：FFmpeg 从 shaka 的 GPL 静态构建下载，与 llama.cpp 同目录管理
+
+- **背景**：Phase 5 音频管线要 `ffmpeg`（解码、重采样到 16 kHz 单声道）与 `ffprobe`（时长、声道探查）。ADR-024 已定「运行时随包不分发、应用内一键安装」。FFmpeg 官方不发布二进制，第三方构建的许可差异很大：带 `--enable-nonfree` 的产物不可再分发，不能进下载目录。
+- **决策**：
+  1. 来源固定为 `shaka-project/static-ffmpeg-binaries`，标签 `n8.1.2-2`（FFmpeg 8.1.2，2026 年构建）。它给每个平台发布**裸可执行文件**（无归档）：`ffmpeg-osx-arm64`、`ffprobe-osx-arm64`、`ffmpeg-osx-x64`、`ffprobe-osx-x64`、`ffmpeg-linux-x64`、`ffprobe-linux-x64`、`ffmpeg-win-x64.exe`、`ffprobe-win-x64.exe`，全部在 GitHub Releases 上，因此现有的 `ghproxy.net` 镜像直接适用。
+  2. 许可为 **GPL-3.0-or-later**：实测 `ffmpeg -version` 的 configuration 含 `--enable-gpl --enable-version3`，不含 `--enable-nonfree`。可再分发，但带 GPL 义务。
+  3. 本项目**不打包、不链接、不修改** FFmpeg：二进制不入仓、不进安装包，由用户点「一键安装」后从上游下载；应用只以子进程执行 `ffmpeg` / `ffprobe`，属于独立程序的聚合（mere aggregation），项目自身代码不受 GPL 传染。面板已经显示 `GPL-3.0-or-later` 与上游发布页链接，用户能看到自己在装什么、从哪来。
+  4. 每个平台的两个文件各自钉住**实测** SHA-256 与字节数；官方源与镜像指向同一字节，摘要相同，镜像只换传输（同 ADR-025）。一个组件可以包含多个文件（`RuntimeAsset.files`），ffmpeg 与 ffprobe 必须都装好，缺一个整次失败，不留半套。
+  5. 新增 `ArchiveKind::Raw`：下载完直接落到 `runtimes/ffmpeg/<version>/<name>`，unix 补 0755；仍然走 `.part` + Range 续传 + 摘要校验 + staging 目录 rename，和归档路径同一套保证。
+  6. 若将来要在安装包里内置 FFmpeg，或改成链接 libav*，必须重新评估：那时 GPLv3 的源码提供义务会落到本项目，应改用 LGPL-only 构建或自建。
+- **实测**（2026-11-29，darwin arm64 下载与校验，其余平台下载后在 Mac 上计算 SHA-256）：
+
+  | 平台 | 文件 | 字节 | SHA-256 |
+  | --- | --- | --- | --- |
+  | macos-aarch64 | `ffmpeg-osx-arm64` | 34,833,592 | `bae78d9849a6e99eadcc83872f4de68adbd149d0847290bbada612d25c12f15e` |
+  | macos-aarch64 | `ffprobe-osx-arm64` | 34,641,944 | `e510a6099182ab55ab062f7e29d3662e587a954a39d0bbae0c6aa3ad110b5478` |
+  | macos-x86_64 | `ffmpeg-osx-x64` | 42,745,472 | `241c8d5718ceb8b6741887cc13b70cf2b07bf5393356407c83fafe798d0b0930` |
+  | macos-x86_64 | `ffprobe-osx-x64` | 42,555,344 | `c5a93f563e7b3e27b73af99aaa1b06db4140c6ed2ae0e1baa2819f648b0dc87e` |
+  | linux-x86_64 | `ffmpeg-linux-x64` | 48,299,480 | `9eac5b2b5076db5ff853a6fa0dcd6b8de7d0cac8481eadda6c47cd935825f1ee` |
+  | linux-x86_64 | `ffprobe-linux-x64` | 48,090,488 | `065d3c56926052a76e884c4e4b51b7d95248da9391ab7effdcca6b94ceab98cf` |
+  | windows-x86_64 | `ffmpeg-win-x64.exe` | 53,738,496 | `e86f2793c73ae6ab4256428a7b5a75a3d323fcd743a7272a948e77f916a87da0` |
+  | windows-x86_64 | `ffprobe-win-x64.exe` | 53,534,208 | `ec5099f30ff7b151ef6db4b2d4e7fcc97660c8b82a184567daa4c8eb6ed2eb5a` |
+
+- **备选方案（未采用）**：
+  - `eugeneware/ffmpeg-static`：macOS 构建的 configuration 含 `--enable-nonfree`，产物不可再分发（实测 b6.1.1）——直接排除。
+  - `evermeet.cx`：macOS 静态构建质量好，但只有官方直链、没有 GitHub 镜像，且只有 macOS，满足不了「官方源 + 国内镜像」。
+  - `BtbN/FFmpeg-Builds`：许可干净的 LGPL 变体，但只发 Linux/Windows，没有 macOS。
+  - `ffbinaries-prebuilt`：GitHub 托管，但 macOS 只有 x64、版本停在 6.1（2023），Apple Silicon 要 Rosetta。
+  - Homebrew / Conda：动态依赖一串 dylib，不是单文件，塞不进 `runtimes/` 目录模型。
+- **影响**：FFmpeg 是当前目录里最大的下载（macOS arm64 约 66 MiB）。上游删除该 tag 时安装会以 HTTP 4xx 失败并说明原因；升级要重新实测摘要并改本 ADR。本次只交付「装得上」，音频抽取仍未实现，Phase 5 接入时直接执行 `runtimes/ffmpeg/<version>/ffmpeg`。
+
 ## ADR-024：基础运行环境由应用一键下载安装，不随包分发
 
 - **背景**：Phase 4/5 需要 llama.cpp（GGUF 推理）与 FFmpeg（音频管线）。此前实际上的做法等于让用户自己去 GitHub 找构建、解压、放到 PATH，或者在应用里手工指路径：模型已经有应用内下载器（ADR-019），运行时却没有，界面上的 `Missing runtime dependency` 因此长期无法消除。规格 §1327 也把「模型权重、FFmpeg 和大型推理运行时独立管理」写成要求。

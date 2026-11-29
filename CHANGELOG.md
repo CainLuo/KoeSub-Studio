@@ -2,12 +2,24 @@
 
 所有重要变更记录在此。格式参考 Keep a Changelog，版本遵循语义化版本。
 
+## [Unreleased] — 2026-11-29（FFmpeg 进运行环境目录）
+
+### 新增
+
+- FFmpeg `n8.1.2-2`（`shaka-project/static-ffmpeg-binaries`，GPL-3.0-or-later，可再分发）进入「基础运行环境」：macOS arm64/x64、Linux x64、Windows x64 各两个裸可执行文件（ffmpeg + ffprobe），每个文件钉住实测 SHA-256 与字节数，官方源与 `ghproxy.net` 镜像同一字节（ADR-026）。
+- 目录模型支持多文件组件：`RuntimeAsset.files` + `ArchiveKind::Raw`；ffmpeg 与 ffprobe 必须都校验并安装成功，缺一个整次失败，失败不留暂存目录与下载文件。
+
+### 变更
+
+- `runtime_components.sha256` 记录该组件全部文件的摘要（逗号分隔）；面板的「下载」字节数是组件的总量。
+- 真实网络验证：`hf-mirror.com` 完整下载 Qwen3-4B Q4_K_M 2.33 GiB，字节数与 SHA-256 均一致（336 s）；`ghproxy.net` 安装 FFmpeg 后两个程序都能跑。
+
 ## [Unreleased] — 2026-11-29（官方源 / 国内镜像）
 
 ### 新增
 
 - `AppSettings.downloadSource`（`official` 默认 / `mirror`）：下载源只决定从哪取，取到的仍必须通过目录里钉住的 SHA-256，因此镜像无法替换内容（ADR-025）。
-- `src/domain/downloadSource.ts`：`modelDownloadUrl(url, source)` 只把 `huggingface.co` 映射到 `hf-mirror.com`，未知地址原样返回；`hasMirror` 报告是否有映射。
+- `src/domain/downloadSource.ts`：`modelDownloadUrl(url, source)` 只把 `huggingface.co` 映射到 `hf-mirror.com`，未知地址原样返回。
 - 运行时：`RuntimeAsset.mirror_url`（GitHub 归档经 `ghproxy.net`）；`install_runtime(componentId, source)` 按来源选 URL，未知来源报错而不退回官方源。
 - 界面：模型中心与设置 → 基础运行环境各有一个「官方源 / 国内镜像」切换，写入同一份设置快照。
 

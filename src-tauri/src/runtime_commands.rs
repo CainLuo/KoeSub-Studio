@@ -17,7 +17,9 @@ use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::db::{runtimes as runtime_rows, DatabaseState};
 use crate::downloads::{self, DownloadError, DownloadPhase};
-use crate::runtimes::{self, ArchiveKind, DownloadSource, RuntimeAsset, RuntimeComponent};
+use crate::runtimes::{
+    self, ArchiveKind, DownloadSource, RuntimeAsset, RuntimeComponent, RuntimeFile,
+};
 
 pub const PROGRESS_EVENT: &str = "runtime-install-progress";
 
@@ -132,16 +134,15 @@ pub enum InstallStage {
 }
 
 /// Everything one install needs, borrowed from the catalogue so tests can feed
-/// a local archive without inventing a `'static` entry.
+/// a local file without inventing a `'static` entry.
 pub struct InstallSpec<'a> {
     pub id: &'a str,
     pub version: &'a str,
-    pub file_name: &'a str,
-    pub url: &'a str,
-    pub sha256: &'a str,
-    pub size_bytes: u64,
-    pub archive: ArchiveKind,
+    /// Every download this component needs. All of them must verify before
+    /// anything is installed, and all of them live in one version directory.
+    pub files: &'a [RuntimeFile],
     pub binaries: &'a [&'a str],
+    pub source: DownloadSource,
 }
 
 impl<'a> InstallSpec<'a> {
@@ -153,12 +154,9 @@ impl<'a> InstallSpec<'a> {
         Self {
             id: component.id,
             version: component.version,
-            file_name: asset.file_name,
-            url: runtimes::url_for(asset, source),
-            sha256: asset.sha256,
-            size_bytes: asset.size_bytes,
-            archive: asset.archive,
+            files: asset.files,
             binaries: asset.binaries,
+            source,
         }
     }
 }
@@ -176,7 +174,7 @@ fn download_message(error: &DownloadError) -> String {
     }
 }
 
-/// Downloads, verifies, unpacks and renames one runtime archive.
+/// Downloads, verifies, unpacks and renames one runtime component.
 pub fn install_archive(
     spec: &InstallSpec<'_>,
     runtime_root: &Path,
@@ -192,52 +190,87 @@ pub fn install_archive(
     })?;
     let target = component_dir.join(spec.version);
     let staging = component_dir.join(format!(".staging-{}", spec.version));
-    let archive_path = component_dir.join(spec.file_name);
-    let part_path = component_dir.join(format!("{}.part", spec.file_name));
-
-    let downloaded = {
-        let mut on_download = |phase: DownloadPhase, downloaded: u64, total: u64| {
-            let stage = match phase {
-                DownloadPhase::Downloading => InstallStage::Downloading,
-                DownloadPhase::Verifying => InstallStage::Verifying,
-            };
-            report(stage, downloaded, total);
-        };
-        downloads::download_to_file(
-            spec.url,
-            spec.sha256,
-            spec.size_bytes,
-            &part_path,
-            &archive_path,
-            cancel,
-            &mut on_download,
-        )
-    };
-    downloaded.map_err(|error| match error {
-        DownloadError::Cancelled => RuntimeFailure {
-            kind: RuntimeFailureKind::Cancelled,
-            message: "安装已取消，已下载的部分保留，可以稍后继续。".to_string(),
-        },
-        other => failed(download_message(&other)),
-    })?;
+    let total_bytes: u64 = spec.files.iter().map(|file| file.size_bytes).sum();
 
     std::fs::remove_dir_all(&staging).ok();
-    report(InstallStage::Installing, 0, 0);
-    if let Err(error) = extract_archive(&archive_path, spec.archive, &staging) {
-        std::fs::remove_dir_all(&staging).ok();
-        return Err(failed(error));
+    std::fs::create_dir_all(&staging).map_err(|error| {
+        failed(format!("无法创建暂存目录 {}：{error}", staging.display()))
+    })?;
+
+    let mut verified: Vec<PathBuf> = Vec::new();
+    let mut already_bytes = 0u64;
+    for file in spec.files {
+        let part_path = component_dir.join(format!("{}.part", file.asset_name));
+        let ready_path = component_dir.join(file.asset_name);
+        // Progress covers the whole component, so two files do not reset the bar.
+        let base = already_bytes;
+        let reported_total = total_bytes.max(1);
+        let downloaded = {
+            let mut on_download = |phase: DownloadPhase, downloaded: u64, _total: u64| {
+                let stage = match phase {
+                    DownloadPhase::Downloading => InstallStage::Downloading,
+                    DownloadPhase::Verifying => InstallStage::Verifying,
+                };
+                report(stage, base + downloaded.min(file.size_bytes), reported_total);
+            };
+            downloads::download_to_file(
+                runtimes::url_for(file, spec.source),
+                file.sha256,
+                file.size_bytes,
+                &part_path,
+                &ready_path,
+                cancel,
+                &mut on_download,
+            )
+        };
+        downloaded.map_err(|error| match error {
+            DownloadError::Cancelled => RuntimeFailure {
+                kind: RuntimeFailureKind::Cancelled,
+                message: "安装已取消，已下载的部分保留，可以稍后继续。".to_string(),
+            },
+            other => failed(download_message(&other)),
+        })?;
+        already_bytes += file.size_bytes;
+        verified.push(ready_path);
+    }
+
+    report(InstallStage::Installing, total_bytes, total_bytes);
+    for (file, ready_path) in spec.files.iter().zip(&verified) {
+        match file.archive {
+            // A raw asset is already the binary upstream publishes.
+            ArchiveKind::Raw => {
+                let out = staging.join(file.name);
+                if let Err(error) = std::fs::rename(ready_path, &out) {
+                    discard(&staging, &verified);
+                    return Err(failed(format!("无法放入 {}：{error}", file.name)));
+                }
+                if let Err(error) = make_executable(&out) {
+                    discard(&staging, &verified);
+                    return Err(failed(error));
+                }
+            }
+            kind => {
+                if let Err(error) = extract_archive(ready_path, kind, &staging) {
+                    discard(&staging, &verified);
+                    return Err(failed(error));
+                }
+                std::fs::remove_file(ready_path).ok();
+            }
+        }
     }
 
     for binary in spec.binaries {
         let path = staging.join(binary);
         if !path.is_file() {
-            std::fs::remove_dir_all(&staging).ok();
-            std::fs::remove_file(&archive_path).ok();
+            discard(&staging, &verified);
             return Err(failed(format!(
                 "归档里没有 {binary}，这次安装没有完成，也没有留下半套运行时。"
             )));
         }
-        make_executable(&path).map_err(failed)?;
+        if let Err(error) = make_executable(&path) {
+            discard(&staging, &verified);
+            return Err(failed(error));
+        }
     }
 
     if target.exists() {
@@ -251,7 +284,9 @@ pub fn install_archive(
             target.display()
         ))
     })?;
-    std::fs::remove_file(&archive_path).ok();
+    for ready_path in &verified {
+        std::fs::remove_file(ready_path).ok();
+    }
 
     let bytes = directory_bytes(&target);
     tracing::info!(component = spec.id, version = spec.version, bytes, "runtime installed");
@@ -261,12 +296,23 @@ pub fn install_archive(
     })
 }
 
+/// Removes a half-finished staging directory and every downloaded file, so a
+/// refused install leaves nothing a later run could mistake for progress.
+fn discard(staging: &Path, verified: &[PathBuf]) {
+    std::fs::remove_dir_all(staging).ok();
+    for path in verified {
+        std::fs::remove_file(path).ok();
+    }
+}
+
 fn extract_archive(archive: &Path, kind: ArchiveKind, destination: &Path) -> Result<(), String> {
     std::fs::create_dir_all(destination)
         .map_err(|error| format!("无法创建解压目录：{error}"))?;
     match kind {
         ArchiveKind::TarGz => extract_tar_gz(archive, destination)?,
         ArchiveKind::Zip => extract_zip(archive, destination)?,
+        // Raw assets never reach here: the install moves them into place.
+        ArchiveKind::Raw => return Err("原始可执行文件不是归档，无需解压。".to_string()),
     }
     flatten_single_directory(destination)
 }
@@ -404,7 +450,11 @@ fn view_for(
     asset: Result<&'static RuntimeAsset, String>,
 ) -> RuntimeView {
     let (platform, download_bytes, platform_note) = match &asset {
-        Ok(found) => (Some(found.platform.to_string()), Some(found.size_bytes), None),
+        Ok(found) => (
+            Some(found.platform.to_string()),
+            Some(found.download_bytes()),
+            None,
+        ),
         Err(note) => (None, None, Some(note.clone())),
     };
     let pinned = asset.ok();
@@ -522,7 +572,7 @@ pub async fn install_runtime<R: tauri::Runtime>(
         version: component.version.to_string(),
         path: files.path.to_string_lossy().into_owned(),
         bytes: files.bytes as i64,
-        sha256: asset.sha256.to_string(),
+        sha256: asset.digests(),
         source_url: component.source_url.to_string(),
         installed_at: String::new(),
     };
@@ -658,22 +708,32 @@ mod tests {
             .expect("finish gzip")
     }
 
-    fn spec<'a>(
-        url: &'a str,
-        sha256: &'a str,
-        size: u64,
-        archive: ArchiveKind,
-        binaries: &'a [&'a str],
-    ) -> InstallSpec<'a> {
+    /// The catalogue stores `'static` strings; tests build them from mock server
+    /// URLs, which only live for the test. One leak per test is the price of
+    /// reusing the real catalogue type instead of a lookalike.
+    fn leaked(value: &str) -> &'static str {
+        Box::leak(value.to_string().into_boxed_str())
+    }
+
+    fn file(url: &str, sha256: &str, size: u64, archive: ArchiveKind) -> RuntimeFile {
+        RuntimeFile {
+            asset_name: "llama.tar",
+            name: "llama.tar",
+            url: leaked(url),
+            mirror_url: leaked(url),
+            sha256: leaked(sha256),
+            size_bytes: size,
+            archive,
+        }
+    }
+
+    fn spec<'a>(files: &'a [RuntimeFile], binaries: &'a [&'a str]) -> InstallSpec<'a> {
         InstallSpec {
             id: "llama-cpp",
             version: "b12843",
-            file_name: "llama.tar",
-            url,
-            sha256,
-            size_bytes: size,
-            archive,
+            files,
             binaries,
+            source: DownloadSource::Official,
         }
     }
 
@@ -689,11 +749,14 @@ mod tests {
         let cancel = AtomicBool::new(false);
         let mut stages = Vec::new();
 
+        let files = [file(
+            &server.url(),
+            &digest(&body),
+            body.len() as u64,
+            ArchiveKind::TarGz,
+        )];
         let installed = install_archive(
-            &spec(&server.url(), &digest(&body), body.len() as u64, ArchiveKind::TarGz, &[
-                "llama-server",
-                "llama-cli",
-            ]),
+            &spec(&files, &["llama-server", "llama-cli"]),
             &root,
             &cancel,
             &mut |stage, _, _| stages.push(stage),
@@ -740,11 +803,14 @@ mod tests {
         let root = temp_dir("runtime-zip");
         let cancel = AtomicBool::new(false);
 
+        let files = [file(
+            &server.url(),
+            &digest(&body),
+            body.len() as u64,
+            ArchiveKind::Zip,
+        )];
         let installed = install_archive(
-            &spec(&server.url(), &digest(&body), body.len() as u64, ArchiveKind::Zip, &[
-                "llama-server.exe",
-                "llama-cli.exe",
-            ]),
+            &spec(&files, &["llama-server.exe", "llama-cli.exe"]),
             &root,
             &cancel,
             &mut |_, _, _| {},
@@ -763,10 +829,14 @@ mod tests {
         let root = temp_dir("runtime-missing-binary");
         let cancel = AtomicBool::new(false);
 
+        let files = [file(
+            &server.url(),
+            &digest(&body),
+            body.len() as u64,
+            ArchiveKind::TarGz,
+        )];
         let error = install_archive(
-            &spec(&server.url(), &digest(&body), body.len() as u64, ArchiveKind::TarGz, &[
-                "llama-server",
-            ]),
+            &spec(&files, &["llama-server"]),
             &root,
             &cancel,
             &mut |_, _, _| {},
@@ -796,10 +866,14 @@ mod tests {
         let root = temp_dir("runtime-escape");
         let cancel = AtomicBool::new(false);
 
+        let files = [file(
+            &server.url(),
+            &digest(&body),
+            body.len() as u64,
+            ArchiveKind::TarGz,
+        )];
         let error = install_archive(
-            &spec(&server.url(), &digest(&body), body.len() as u64, ArchiveKind::TarGz, &[
-                "llama-server",
-            ]),
+            &spec(&files, &["llama-server"]),
             &root,
             &cancel,
             &mut |_, _, _| {},
@@ -819,10 +893,14 @@ mod tests {
         let root = temp_dir("runtime-checksum");
         let cancel = AtomicBool::new(false);
 
+        let files = [file(
+            &server.url(),
+            &"0".repeat(64),
+            body.len() as u64,
+            ArchiveKind::TarGz,
+        )];
         let error = install_archive(
-            &spec(&server.url(), &"0".repeat(64), body.len() as u64, ArchiveKind::TarGz, &[
-                "llama-server",
-            ]),
+            &spec(&files, &["llama-server"]),
             &root,
             &cancel,
             &mut |_, _, _| {},
@@ -842,10 +920,14 @@ mod tests {
         let root = temp_dir("runtime-cancel");
         let cancel = AtomicBool::new(true);
 
+        let files = [file(
+            &server.url(),
+            &digest(&body),
+            body.len() as u64,
+            ArchiveKind::TarGz,
+        )];
         let error = install_archive(
-            &spec(&server.url(), &digest(&body), body.len() as u64, ArchiveKind::TarGz, &[
-                "llama-server",
-            ]),
+            &spec(&files, &["llama-server"]),
             &root,
             &cancel,
             &mut |_, _, _| {},
@@ -891,6 +973,38 @@ mod tests {
         std::fs::remove_dir_all(&root).ok();
     }
 
+    /// FFmpeg through the China mirror: two raw executables, both digests
+    /// checked, both runnable afterwards.
+    #[test]
+    #[ignore = "requires network; installs the real FFmpeg build through the mirror"]
+    fn network_installs_ffmpeg_through_the_mirror() {
+        let (component, asset) = runtimes::host_asset("ffmpeg").expect("host build is pinned");
+        let root = temp_dir("runtime-network-ffmpeg");
+        let spec = InstallSpec::from_asset(component, asset, DownloadSource::Mirror);
+
+        let installed = install_archive(&spec, &root, &AtomicBool::new(false), &mut |_, _, _| {})
+            .expect("both mirrored files install and match their pinned digests");
+
+        for binary in asset.binaries {
+            let path = installed.path.join(binary);
+            assert!(path.is_file(), "{} must exist", path.display());
+            let output = std::process::Command::new(&path)
+                .arg("-version")
+                .output()
+                .expect("the installed binary must be executable");
+            let combined = format!(
+                "{}{}",
+                String::from_utf8_lossy(&output.stdout),
+                String::from_utf8_lossy(&output.stderr)
+            );
+            assert!(
+                combined.to_lowercase().contains("version"),
+                "unexpected -version output: {combined}"
+            );
+        }
+        std::fs::remove_dir_all(&root).ok();
+    }
+
     #[test]
     fn the_spec_follows_the_chosen_source() {
         let component = runtimes::component("llama-cpp").expect("catalogued");
@@ -899,11 +1013,18 @@ mod tests {
         let official = InstallSpec::from_asset(component, asset, DownloadSource::Official);
         let mirror = InstallSpec::from_asset(component, asset, DownloadSource::Mirror);
 
-        assert_eq!(official.url, asset.url);
-        assert_eq!(mirror.url, asset.mirror_url);
+        assert_eq!(official.source, DownloadSource::Official);
+        assert_eq!(mirror.source, DownloadSource::Mirror);
+        let file = &asset.files[0];
         assert_eq!(
-            mirror.sha256, official.sha256,
-            "a mirror only changes the transport; the digest is the same archive"
+            runtimes::url_for(file, official.source),
+            file.url,
+            "the official source uses the upstream URL"
+        );
+        assert_eq!(
+            runtimes::url_for(file, mirror.source),
+            file.mirror_url,
+            "a mirror only changes the transport; the digest is the same file"
         );
     }
 
@@ -915,12 +1036,75 @@ mod tests {
         let (component, asset) = runtimes::host_asset("llama-cpp").expect("host build is pinned");
         let root = temp_dir("runtime-network-mirror");
         let spec = InstallSpec::from_asset(component, asset, DownloadSource::Mirror);
-        assert_eq!(spec.url, asset.mirror_url);
+        assert_eq!(
+            runtimes::url_for(&asset.files[0], spec.source),
+            asset.files[0].mirror_url
+        );
 
         let installed = install_archive(&spec, &root, &AtomicBool::new(false), &mut |_, _, _| {})
             .expect("the mirrored archive installs and matches the pinned digest");
 
         assert!(installed.path.join(asset.binaries[0]).is_file());
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    /// FFmpeg publishes two executables per platform instead of one archive, so
+    /// the install has to place both, and refuse the component if one is left out.
+    #[test]
+    fn a_raw_component_places_every_file_it_promises() {
+        let first_body = b"#!/bin/sh\necho ffmpeg\n".to_vec();
+        let second_body = b"#!/bin/sh\necho ffprobe\n".to_vec();
+        let first_server = serve(first_body.clone(), true);
+        let second_server = serve(second_body.clone(), true);
+        let root = temp_dir("runtime-raw");
+        let cancel = AtomicBool::new(false);
+
+        let files = [
+            RuntimeFile {
+                asset_name: "ffmpeg-raw",
+                name: "ffmpeg",
+                url: leaked(&first_server.url()),
+                mirror_url: leaked(&first_server.url()),
+                sha256: leaked(&digest(&first_body)),
+                size_bytes: first_body.len() as u64,
+                archive: ArchiveKind::Raw,
+            },
+            RuntimeFile {
+                asset_name: "ffprobe-raw",
+                name: "ffprobe",
+                url: leaked(&second_server.url()),
+                mirror_url: leaked(&second_server.url()),
+                sha256: leaked(&digest(&second_body)),
+                size_bytes: second_body.len() as u64,
+                archive: ArchiveKind::Raw,
+            },
+        ];
+        let mut last_total = 0u64;
+        let installed = install_archive(
+            &InstallSpec {
+                id: "ffmpeg",
+                version: "n8.1.2-2",
+                files: &files,
+                binaries: &["ffmpeg", "ffprobe"],
+                source: DownloadSource::Official,
+            },
+            &root,
+            &cancel,
+            &mut |_, _, total| last_total = total,
+        )
+        .expect("both raw assets install");
+
+        assert!(installed.path.join("ffmpeg").is_file());
+        assert!(installed.path.join("ffprobe").is_file());
+        assert_eq!(
+            last_total,
+            first_body.len() as u64 + second_body.len() as u64,
+            "progress covers both downloads, not one"
+        );
+        assert!(
+            !root.join("ffmpeg").join("n8.1.2-2").join("ffmpeg-raw").exists(),
+            "the upstream asset name is not kept after the rename"
+        );
         std::fs::remove_dir_all(&root).ok();
     }
 
@@ -954,6 +1138,18 @@ mod tests {
         let empty = view_for(component, None, runtimes::asset_for(component, "macos", "aarch64"));
         assert_eq!(empty.status, RuntimeStatus::NotInstalled);
         assert_eq!(empty.download_bytes, Some(16_960_908));
+
+        let ffmpeg = runtimes::component("ffmpeg").expect("catalogued");
+        let ffmpeg_view = view_for(
+            ffmpeg,
+            None,
+            runtimes::asset_for(ffmpeg, "macos", "aarch64"),
+        );
+        assert_eq!(
+            ffmpeg_view.download_bytes,
+            Some(34_833_592 + 34_641_944),
+            "the panel shows the whole component, both files"
+        );
 
         let unsupported = view_for(component, None, runtimes::asset_for(component, "freebsd", "x86_64"));
         assert_eq!(unsupported.status, RuntimeStatus::Unsupported);

@@ -672,3 +672,43 @@ cargo test --lib --ignored network -> FAILED: Unable to connect ... connection t
 新增自动化：`A-42`（4 项，见 `TESTING.md`）。本轮清理：删除未使用的 `downloadSourceLabels` / `hasMirror`；`DownloadSource::parse` 不再把空串当官方源；`install_runtime` 的 `source` 从 `Option<String>` 收紧为必填 `String`（前端总是显式传值，空串只可能来自异常调用）。
 
 命令结果：`npm test` **11 文件 64 passed**；`cargo test --lib` **75 passed / 4 ignored**；`npx tsc -b` 与 `npm run build` 退出码 0。
+
+## 21. FFmpeg 进运行环境目录（2026-11-29）
+
+### 21.1 来源与许可的实测依据
+
+- 候选逐一实测后选中 `shaka-project/static-ffmpeg-binaries` 标签 `n8.1.2-2`：四个平台在 GitHub Releases 上都有 ffmpeg + ffprobe 裸可执行文件，因此现有的 `ghproxy.net` 镜像直接可用。
+- `ffmpeg -version` 的 configuration 为 `--enable-gpl --enable-version3`，**不含** `--enable-nonfree` → 可再分发，许可记为 `GPL-3.0-or-later`。
+- 被排除的：`eugeneware/ffmpeg-static`（实测 b6.1.1 含 `--enable-nonfree`，不可再分发）、`evermeet.cx`（仅 macOS、无 GitHub 镜像）、`BtbN/FFmpeg-Builds`（无 macOS）、`ffbinaries-prebuilt`（macOS 仅 x64、停在 6.1）。理由与影响见 `DECISIONS.md` ADR-026。
+
+### 21.2 摘要来源
+
+8 个文件均实际下载后在本机 `shasum -a 256` 计算，字节数来自 `stat`；不是照抄发布页。macOS arm64 的 `ffmpeg` 额外执行了 `-version`，确认可运行。
+
+### 21.3 安装路径
+
+| 场景 | 结果 |
+| --- | --- |
+| 目录校验（A-43） | 4 平台 × 2 文件都有 64 位摘要与体积，URL 指向同名资产；缺一个二进制整次拒绝 |
+| 多文件安装（A-43） | 两个 Raw 文件依次下载校验、落盘改名、补 `0o755`；进度按两者总量计算 |
+| 真实镜像安装（A-45） | 经 `ghproxy.net` 装好 ffmpeg + ffprobe，两份摘要都通过，`-version` 都能跑（284 s）。第一次尝试在传输中失败，重跑通过；首次失败日志未保留完整错误，无法区分是镜像限速/断流还是校验，但应用当时没有记录任何安装（失败路径不留半套）。 |
+
+### 21.4 完整模型下载（A-44）
+
+`cargo test --lib -- --ignored network_downloads_the_full_qwen3_4b_from_the_mirror` 通过（336.27 s）：
+
+- 镜像报告的 total 等于目录值 `2,497,280,256`；
+- 落盘文件字节数相同，SHA-256 为 `7485fe6f11af29433bc51cab58009521f205840f5b4ae3a32fa7f92e8534fdf5`；
+- `.part` 在校验通过后改名，进度里程碑按 512 MiB 打印（536 MB → 1.07 GB → 1.61 GB → 2.15 GB → 完成）。
+
+### 21.5 本轮命令结果（收录时）
+
+- `cargo test --lib`：**77 passed / 5 ignored**（新增 A-43 两项；A-44/A-45 为网络测试默认忽略）。
+- `npm test`：**11 文件 64 passed**；`npx tsc -b` 与 `npm run build` 退出码 0。
+- 桌面壳：`npm run tauri:dev` 在 macOS arm64 编译并启动，日志显示数据库就绪、设备检测为 Apple M2 Pro / Metal，面板列出 llama.cpp 与 FFmpeg。
+
+### 21.6 仍未验证
+
+- FFmpeg 在 Windows / Linux 上未实机安装（摘要与体积已实测，安装逻辑跨平台且由 A-36/A-43 覆盖）。
+- 点开面板点「一键安装」的人工走查未做（本轮只做了命令行与网络验证）。
+- Phase 5 音频抽取仍未实现，装好的 ffmpeg 还没有调用者。

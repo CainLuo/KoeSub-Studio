@@ -115,7 +115,9 @@
 - 迁移 v3：`runtime_components`（`SCHEMA_VERSION = 3`）；`db/runtimes.rs` 负责读写与删除。
 - 前端：`runtimeService`（浏览器抛 `RuntimeServiceUnavailableError`）、`runtimeStore`（`unavailable / ready / failed`，进度来自后端事件）、设置页新增「基础运行环境」面板（版本、许可、下载体积、占用、路径、安装时间、一键安装 / 取消 / 重新安装 / 移除）。
 - 真实验证：`cargo test --lib -- --ignored network_installs_the_pinned_llama_cpp_archive` 从 GitHub 下载 16.2 MiB 归档、SHA-256 与钉住值一致、解压后 `llama-server --version` 正常执行（7.19s）。
-- 未完成：FFmpeg 未进目录（官方不发 macOS 二进制、静态包是 GPL 构建，需要单独 ADR）；推理适配器仍未接入，实验室依旧报 `Missing runtime dependency`。
+- 已完成：FFmpeg `n8.1.2-2` 进目录（ADR-026）。来源是 `shaka-project/static-ffmpeg-binaries` 的裸可执行文件（`--enable-gpl --enable-version3`，GPL-3.0-or-later，可再分发）；macOS arm64/x64、Linux x64、Windows x64 各两个文件（ffmpeg + ffprobe）全部钉住实测 SHA-256 与字节数，官方源与 `ghproxy.net` 镜像指向同一字节。
+- 目录模型改为「一个平台可有多个文件」：`RuntimeAsset.files` + `ArchiveKind::Raw`，两个文件必须都校验通过才算装好，`sha256` 列记录全部摘要。
+- 未完成：推理适配器仍未接入，实验室依旧报 `Missing runtime dependency`；音频抽取（Phase 5）还没有命令层实现，装好的 ffmpeg 暂时没有调用者。
 
 ### 0.12 下载源：官方 / 国内镜像（2026-11-29）
 
@@ -126,7 +128,7 @@
 - 真实镜像验证：`ghproxy.net` 下载的 16.2 MiB 归档摘要与官方一致，应用内安装跑通（93.7s）；`hf-mirror.com` 带 `Range` 返回 206，下载器取消→续传测试通过（4.02s）。官方 Hugging Face 在本机仍超时。
 - 官方源失败后界面出现「改用国内镜像」：`runtimeStore.mirrorFallbacks` 只在**真实失败且当时用官方源**时置位（取消不算），模型卡片/详情同样在 `downloads[key].state === "failed"` 时提供；点击后写入 `downloadSource: "mirror"` 并重跑同一请求，摘要校验不变。
 - 清理：删掉未被使用的 `downloadSourceLabels` / `hasMirror`；`DownloadSource::parse` 不再把空串当官方源（前端总是显式传值）；`install_runtime` 的 `source` 从 `Option<String>` 收紧为必填 `String`。
-- 未完成：镜像域名写在代码里（换镜像需改代码 + ADR）；尚未为 FFmpeg、whisper.cpp 提供镜像条目（它们还没有进目录）。
+- 未完成：镜像域名写在代码里（换镜像需改代码 + ADR）；whisper.cpp 仍未进目录，所以还没有它的镜像条目；FFmpeg 已有镜像条目（ADR-026）。
 
 ## 1. 当前完成位置
 
@@ -170,7 +172,7 @@ Phase 1 全部子任务已完成：
 ## 3. 尚未完成 / 已知限制
 
 - 真实 ASR、VAD、对齐、翻译均未实现（按计划属于 Phase 4–9）；推理适配器是下一个卡点，运行时本身已可一键安装。
-- 基础运行环境：llama.cpp 已可一键安装（四个平台都钉了实测 SHA-256，macOS arm64 真实安装并执行过 `llama-server --version`）；FFmpeg 尚未进目录（官方不发 macOS 二进制，静态包是 GPL 构建，需单独 ADR）。
+- 基础运行环境：llama.cpp 已可一键安装（四个平台都钉了实测 SHA-256，macOS arm64 真实安装并执行过 `llama-server --version`）；FFmpeg `n8.1.2-2` 也进了目录（ADR-026），四个平台各两个裸可执行文件，macOS arm64 经镜像真实安装并跑过 `ffmpeg -version` / `ffprobe -version`。
 - 模型下载器已实现（`download_model`），但**官方源的真实模型拉取未验证**：本机到 `huggingface.co` 超时；国内镜像（`hf-mirror.com`）实测可访问且支持 `Range`，2.33 GiB 整份下载仍未跑过。实验室推理适配器仍未实现，运行返回 `Missing runtime dependency`。
 - 设备检测只有 macOS 实机验证；Windows 探测分支编译通过但未在 Windows 运行。
 - 原生文件选择已接入（文件与目录），但未做人工点击验收：选择器在真实窗口中打开/取消需要人工确认一次。

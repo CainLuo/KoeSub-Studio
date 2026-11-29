@@ -63,9 +63,12 @@
 | A-36 | Rust · 运行时安装 | tar.gz 摊平包装目录并给二进制 `0o755`、zip 无包装目录、缺二进制拒绝且不留暂存与安装目录、`../x` 条目被拒且不越界、摘要不符无安装无归档、取消是 `cancelled` 且不落目录 | `runtime_commands::tests::*` |
 | A-37 | Rust · 运行时记录与视图 | 表往返、重复 upsert 不增行、`find`/`delete`；二进制齐全才算 `installed`、缺一个为 `missing`、无记录 `not_installed`、无平台构建 `unsupported` | `db::runtimes::tests::*`、`runtime_commands::tests::a_view_*` |
 | A-38 | 前端 · 运行时 | 浏览器 `listRuntimes` 抛 `RuntimeServiceUnavailableError`；`install_runtime` 传 `componentId`；取消与失败的 `kind` 可区分；进度事件名正确；store 的 `unavailable / ready / failed`、进度写入、取消文案、移除后回到 `not_installed` | `src/services/runtimeService.test.ts`、`src/store/runtimeStore.test.ts` |
-| A-39 | Rust · 下载源 | 每个运行时条目的镜像 URL 指向同名归档；`DownloadSource::parse` 接受 `official` / `mirror` / 空值并拒绝其他值；`InstallSpec` 按来源选 URL 且摘要不变 | `runtimes::tests::*`、`runtime_commands::tests::the_spec_follows_the_chosen_source` |
-| A-40 | 前端 · 下载源 | 官方源不改写地址；Hugging Face 映射到 `hf-mirror.com`；未知地址原样返回且 `hasMirror` 为 false；`modelStore` 在镜像下把镜像 URL（摘要不变）交给后端、官方下保持原地址；`runtimeStore` 把设置里的来源传给 `install_runtime` | `src/domain/downloadSource.test.ts`、`src/store/modelStore.test.ts`、`src/store/runtimeStore.test.ts` |
+| A-39 | Rust · 下载源 | 每个运行时文件的镜像 URL 指向同一资产；`DownloadSource::parse` 只接受 `official` / `mirror`（空串与其他值都报错）；`InstallSpec` 按来源为每个文件选 URL，摘要不变 | `runtimes::tests::*`、`runtime_commands::tests::the_spec_follows_the_chosen_source` |
+| A-40 | 前端 · 下载源 | 官方源不改写地址；Hugging Face 映射到 `hf-mirror.com`；未知地址原样返回；`modelStore` 在镜像下把镜像 URL（摘要不变）交给后端、官方下保持原地址；`runtimeStore` 把设置里的来源传给 `install_runtime` | `src/domain/downloadSource.test.ts`、`src/store/modelStore.test.ts`、`src/store/runtimeStore.test.ts` |
 | A-41 | Rust · 镜像（真实网络） | 通过 `ghproxy.net` 安装同一归档并通过钉住的摘要；`hf-mirror.com` 的取消→续传不截断 | `runtime_commands::tests::network_installs_the_same_archive_through_the_mirror`、`downloads::tests::network_mirror_supports_range_resume` |
+| A-43 | Rust · FFmpeg 目录与多文件安装 | 每个平台两个裸可执行文件（ffmpeg + ffprobe）都钉了 64 位摘要、非零体积，URL 指向同名资产，Windows 期望 `.exe`；两个 Raw 文件先后落盘并加执行权限、资产名不残留在安装目录、进度按两个文件的总量计算；缺一个二进制整次拒绝 | `runtimes::tests::ffmpeg_ships_two_raw_executables_per_platform`、`runtime_commands::tests::a_raw_component_places_every_file_it_promises` |
+| A-44 | Rust · 完整模型下载（真实网络） | 经 `hf-mirror.com` 完整拉取 Qwen3-4B Q4_K_M：镜像报告的 total 等于目录值、落盘 2,497,280,256 字节、SHA-256 为 `7485fe6f…534fdf5`、`.part` 已改名 | `downloads::tests::network_downloads_the_full_qwen3_4b_from_the_mirror`（336 s 通过） |
+| A-45 | Rust · FFmpeg 镜像安装（真实网络） | 经 `ghproxy.net` 装好 ffmpeg + ffprobe，两份摘要都通过，两个程序都能执行 `-version` | `runtime_commands::tests::network_installs_ffmpeg_through_the_mirror` |
 | A-42 | 前端 · 官方源失败后改镜像 | 官方源真实失败 → `mirrorFallbacks` 置位；取消不置位；`retryWithMirror` 写入 `downloadSource: "mirror"` 并以镜像重试；模型侧 `downloadVariantViaMirror` 同样切换设置且请求 URL 变为镜像 | `src/store/runtimeStore.test.ts`、`src/store/modelStore.test.ts` |
 
 ### 1.1 待补自动化（B）

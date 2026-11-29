@@ -2,7 +2,7 @@
 
 - 状态：`NOT_STARTED`
 - 依赖：Phase 2
-- 说明：运行时安装机制已于 2026-11-29 落地（ADR-024，llama.cpp 已进目录）。FFmpeg 尚未进目录：官方不发布 macOS 二进制，常见静态包是 GPL 构建，需要先写许可与来源的 ADR，再往 `runtimes.rs` 加条目。
+- 说明：运行时安装机制已于 2026-11-29 落地（ADR-024，llama.cpp 已进目录）。FFmpeg 同日进目录（ADR-026）：`shaka-project/static-ffmpeg-binaries` 的 `n8.1.2-2` 提供 macOS arm64/x64、Linux x64、Windows x64 的 ffmpeg + ffprobe 裸可执行文件，许可 GPL-3.0-or-later（应用只以子进程调用，不链接、不打包）。安装后路径为 `runtimes/ffmpeg/<version>/ffmpeg`，本阶段直接调用它，不再探测系统 PATH。
 
 ## 目标
 

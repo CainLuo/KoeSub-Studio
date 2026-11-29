@@ -421,6 +421,66 @@ mod tests {
         fs::remove_dir_all(&dir).ok();
     }
 
+    /// Full-file check, not part of the default run:
+    /// `cargo test --lib -- --ignored network_downloads_the_full_qwen3_4b_from_the_mirror`.
+    ///
+    /// Transfers all 2.33 GiB of the Qwen3-4B GGUF through the China mirror and
+    /// verifies the digest recorded in the catalogue, so the row the UI trusts is
+    /// proven end to end: the mirror reports the pinned size, delivers every byte
+    /// and the finished file hashes to the pinned value.
+    #[test]
+    #[ignore = "requires network and 2.33 GiB of disk; downloads the whole Qwen3-4B through the mirror"]
+    fn network_downloads_the_full_qwen3_4b_from_the_mirror() {
+        const URL: &str =
+            "https://hf-mirror.com/Qwen/Qwen3-4B-GGUF/resolve/main/Qwen3-4B-Q4_K_M.gguf";
+        const SIZE: u64 = 2_497_280_256;
+        const SHA256: &str = "7485fe6f11af29433bc51cab58009521f205840f5b4ae3a32fa7f92e8534fdf5";
+        let dir = temp_dir("network-full-model");
+        let part = dir.join("Qwen3-4B-Q4_K_M.gguf.part");
+        let final_path = dir.join("Qwen3-4B-Q4_K_M.gguf");
+
+        let mut last_progress = 0u64;
+        let mut reported_total = 0u64;
+        // 2.33 GiB over a slow mirror: print milestones so a long run shows life.
+        let mut next_milestone = 512 * 1024 * 1024u64;
+        let measured = download_to_file(
+            URL,
+            SHA256,
+            SIZE,
+            &part,
+            &final_path,
+            &AtomicBool::new(false),
+            &mut |phase, downloaded, total| {
+                if phase == DownloadPhase::Downloading {
+                    last_progress = downloaded;
+                    reported_total = total;
+                    if downloaded >= next_milestone {
+                        eprintln!("downloaded {downloaded} of {total}");
+                        next_milestone += 512 * 1024 * 1024;
+                    }
+                }
+            },
+        )
+        .expect("the mirror must serve the whole file");
+
+        assert_eq!(measured, SHA256, "the finished file must hash to the catalogue value");
+        assert_eq!(
+            reported_total, SIZE,
+            "the mirror's total must match the catalogued size"
+        );
+        assert_eq!(
+            fs::metadata(&final_path).expect("finished file").len(),
+            SIZE,
+            "the file on disk must be the full 2.33 GiB"
+        );
+        assert!(
+            last_progress + 300_000 >= SIZE,
+            "progress must reach the end ({last_progress} of {SIZE})"
+        );
+        assert!(!part.exists(), "the temporary file is gone after the rename");
+        fs::remove_dir_all(&dir).ok();
+    }
+
     #[test]
     fn cancelling_keeps_the_partial_file_and_never_completes() {
         let body = vec![9u8; 4096];
