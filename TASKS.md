@@ -1,8 +1,8 @@
 # TASKS
 
 > 更新时间：2026-11-28
-> 当前阶段：**Phase 3 — 模型管理器后端（下载 / SHA-256 / 续传 / 卸载已完成）**
-> 阶段状态：**IN_PROGRESS**（Phase 2 实现完整待人工验收；Phase 3 代码与本地测试完成，真实网络拉取未验证）
+> 当前阶段：**Phase 4 — 模型测试中心后端（兼容性体检与测试记录已完成，推理引擎未接入）**
+> 阶段状态：**IN_PROGRESS**（Phase 2/3 实现完整待人工验收；Phase 4 第一半已完成，真实推理与真实模型未验证）
 
 ## 0. 最新结论（2026-11-27 合规审查）
 
@@ -70,6 +70,35 @@
 - 验证：`cargo test --lib` 32 passed / 1 ignored（新增 `db::settings` 2 项、`settings_commands` 2 项）；`cargo build --lib` 退出码 0；`tsc -b` / `npm run build` 退出码 0；桌面壳日志 `settings_commands: loaded settings from sqlite stored=false`，说明前端 hydrate 真实调用了命令。详见 `TEST_REPORT.md` §14。
 - 未验证（人工）：界面内改主题/密度/模型目录后重启是否保留（M-10）、浏览器预览刷新是否保留（M-11）、写失败提示的渲染。
 
+### 0.7 前端自动化测试落地（2026-11-28）
+
+- 引入 `vitest` + `jsdom`（devDependencies）与独立的 `vitest.config.ts`；`npm test` 跑 `src/**/*.test.ts`，`tsc -b` 一并检查测试代码。决策记入 `DECISIONS.md` ADR-021。
+- 覆盖 `TESTING.md` 原 B-01～B-06：设置读取合并与读写失败提示、下载失败分类（取消/真错误/无 SHA-256）、项目 300 ms 合并写入与切项目前落盘、纯函数（字节/时间码/SRT）、非桌面环境的不可用错误、实验室桩不产出 `TestRun`。
+- B-07 在 Rust 侧补齐：`removing_a_variant_leaves_files_it_did_not_install`；为此 `remove_model_files` 泛型到 `R: Runtime`。
+- 验证：`npm test` 7 文件 28 passed；`cargo test --lib` 33 passed / 1 ignored；`npx tsc -b` 与 `npm run build` 退出码 0（`index-B27grbqO.js` 473.93 kB / gzip 143.03 kB，与引入前一致）；`remove_model_files` 改动后 `cargo build --lib` 仍编译。详见 `TEST_REPORT.md` §15。
+- 剩余自动化缺口：B-08（`test_runs` 持久化，等 Phase 4 真实引擎）、B-09（原生保存对话框，等 Phase 11）；端到端与渲染仍为 M 项。
+
+### 0.8 模型兼容性体检与测试记录（2026-11-28，Phase 4 第一半）
+
+- 新命令 `run_compatibility_test`：逐项检查安装记录、磁盘文件与大小、GGUF 头部（magic / 版本 / 张量数 / 架构）、头部 `general.file_type` 与目录量化是否一致、内存预算、后端是否在变体发布列表，并把结果写入 `test_runs`。
+- 推理运行时缺失作为一条明确失败返回（`Missing runtime dependency`），所以体检结果当前总是 `failed`；`metrics` 全为 `null`、`transcript` 为空，不加载模型。
+- 新命令 `list_test_runs` / `clear_test_runs`：历史从数据库读（上限 40 条），清空会删除行；`modelStore.hydrate()` 启动读取。
+- 迁移 v2：`test_runs.data_source` 扩为 `mock | engine | inspection`，重建表并搬运旧行（ADR-022）；`SCHEMA_VERSION = 2`。
+- `src-tauri/src/gguf.rs`：自写只读 GGUF 头部解析，元数据 64 MB 与嵌套深度上限，无新依赖；未命名的 `file_type` 保留原始数字。
+- 前端：`labService.runCompatibilityTest` / `listTestRuns` / `clearTestRuns`；浏览器预览抛 `LabDesktopRequiredError`，不假装已检查；历史与结果面板按来源显示「示例数据 / 真实推理 / 文件体检」。
+- 验证：`cargo test --lib` 50 passed / 1 ignored；`cargo build --lib` 退出码 0；`npm test` 30 passed；`tsc -b` / `npm run build` 退出码 0（`index-D5UPjY93.js` 475.65 kB / gzip 143.55 kB）。详见 `TEST_REPORT.md` §16。
+- 顺手修掉一处测试竞态：下载取消测试原先固定 `sleep 120 ms`，在并发负载下可能晚于下载完成；改为等 `.part` 出现真实字节后再取消，连跑全量稳定通过。
+- 未完成：真实推理（`dataSource: "engine"`）、真实模型文件体检、界面渲染人工验收（M-12 / M-18）。
+
+### 0.9 字幕原生保存（2026-11-28，Phase 11 首个切片）
+
+- 新命令 `write_subtitle_file(path, contents)`：只写给出的 UTF-8 字节，不拼接扩展名、不改换行、不增删 BOM；父目录不存在或目标是目录时报错，不自动建目录。
+- 新服务 `src/services/exportService.ts`：桌面用 `save()` 选位置再调命令，取消返回 `cancelled`；浏览器预览回退下载（唯一可用的文件路径）。
+- `ExportModal` 导出改为异步：逐个变体弹对话框，取消则停止后续；写入中按钮禁用；toast 区分「已保存 / 已下载 / 已取消」。
+- 能力文件只新增 `dialog:allow-save`，不引入 `fs` 插件（ADR-023）。
+- 验证：`cargo test --lib` 54 passed / 1 ignored；`cargo build --lib` 退出码 0；`npm test` 34 passed；`tsc -b` / `npm run build` 退出码 0（`index-CTipOE_3.js` 476.82 kB / gzip 143.88 kB）。详见 `TEST_REPORT.md` §17。
+- 未完成：系统保存对话框的人工点击（M-19）、播放器里实际显示、批量导出与 ASS/CRLF。
+
 ## 1. 当前完成位置
 
 Phase 1 全部子任务已完成：
@@ -115,9 +144,10 @@ Phase 1 全部子任务已完成：
 - 模型下载器已实现（`download_model`），但**真实模型拉取未验证**：本机到 `huggingface.co` 超时；实验室推理引擎仍未实现，运行返回 `Missing runtime dependency`。
 - 设备检测只有 macOS 实机验证；Windows 探测分支编译通过但未在 Windows 运行。
 - 原生文件选择已接入（文件与目录），但未做人工点击验收：选择器在真实窗口中打开/取消需要人工确认一次。
-- 项目、字幕、模型安装记录与设置（ADR-020）均已写入 SQLite；测试记录仍在内存（`test_runs` 表已建但未接入命令，等 Phase 4 有真实引擎再写）。
-- 导出使用浏览器下载，不是原生保存对话框。
-- 无自动化测试套件（Vitest / Playwright 尚未引入）。
+- 项目、字幕、模型安装记录、设置（ADR-020）与测试记录（ADR-022）均已写入 SQLite；但测试记录目前只有兼容性体检（`inspection`），`engine` 来源仍无实现。
+- 模型实验室仍无推理引擎：体检能证明文件在且格式/量化对得上，不能证明模型能推理。
+- 导出：桌面应用已改用系统保存对话框（`dialog:allow-save` + `write_subtitle_file`，ADR-023），浏览器预览仍为下载；批量目录导出与 ASS/CRLF 尚未实现。
+- 自动化测试：Rust 33 项（含命令层端到端）+ 前端 28 项；Playwright / 端到端与界面渲染仍未引入，真实窗口操作只能人工。
 - macOS 公证、Windows 代码签名、自动更新未开始。
 
 ## 4. 当前阻塞
@@ -130,9 +160,11 @@ Phase 1 全部子任务已完成：
 
 0. **P0 数据诚实纠偏** —— 已于 2026-11-27 完成，见 §0.1。
 1. **在有网络的环境里真实下载一次** `Qwen3-4B-Q4_K_M.gguf`（2.33 GiB，SHA-256 已核对），确认进程内进度事件、重启后 `model_files` 行与界面状态一致；本机到 `huggingface.co` 超时，这一步未能完成。
-2. **Phase 4：模型测试中心后端**：把 `test_runs` 表接入命令，用已下载权重跑真实兼容性或推理测试，结果以 `dataSource: "engine"` 写入；引擎缺失仍返回 `Missing runtime dependency`。
-3. **Phase 9：llama.cpp 本地翻译纵切**（依赖已下载的 Qwen3-4B）：选择随包分发或首次运行的运行时，用真实模型生成一条字幕译文并记录耗时与内存，不回退远程。
+2. **Phase 4 后半：先定引擎 ADR 再写代码**：选一个可分发、许可允许的运行时（llama.cpp 绑定 vs 随包 sidecar），写 ADR（二进制体积、许可证、macOS 公证、Windows 签名、Metal 与 CPU 回退）后才能开工；没有这个决策就不应该开始接引擎。
+3. **Phase 9：llama.cpp 本地翻译纵切**（依赖已下载的 Qwen3-4B）：用真实模型生成一条字幕译文并记录耗时与内存，结果以 `dataSource: "engine"` 写入 `test_runs`，不回退远程。
 4. 清理剩余未验证的模型来源：没有可核对 SHA-256 的条目必须标记「来源待验证」并禁止下载（当前除 Qwen3-4B 外全部如此）。
+5. 有网络时用真实 `Qwen3-4B-Q4_K_M.gguf` 跑一次体检，确认真实 GGUF 的元数据规模（tokenizer 数组）不会触发 64 MB 上限。
+6. Phase 11 剩余：`export_subtitles` 批量写同一目录（文件名模板、覆盖确认、导出报告），以及 ASS / 纯文本 / CRLF。
 
 ## 6. 禁止事项提醒
 

@@ -96,6 +96,7 @@ export function ComparePanel({
             language: "日语",
             threads: 8,
             temperature: 0,
+            directory: useAppStore.getState().settings.modelDirectory,
           },
           {
             signal: abortController.signal,

@@ -166,7 +166,7 @@ fn single_file_name(files: &[String]) -> Result<&str, DownloadFailure> {
     }
 }
 
-fn resolve_directory<R: tauri::Runtime>(
+pub(crate) fn resolve_directory<R: tauri::Runtime>(
     app: &AppHandle<R>,
     raw: &str,
 ) -> Result<PathBuf, String> {
@@ -197,7 +197,7 @@ fn resolve_directory<R: tauri::Runtime>(
     Ok(expanded)
 }
 
-fn readable(bytes: u64) -> String {
+pub(crate) fn readable(bytes: u64) -> String {
     const GB: f64 = 1024.0 * 1024.0 * 1024.0;
     const MB: f64 = 1024.0 * 1024.0;
     let value = bytes as f64;
@@ -432,11 +432,11 @@ pub fn list_model_files(
 /// Deletes the variant's files and its install records. Shared runtimes are not
 /// touched: they live outside the model directory.
 #[tauri::command]
-pub fn remove_model_files(
+pub fn remove_model_files<R: tauri::Runtime>(
     model_id: String,
     variant_id: String,
     directory: String,
-    app: AppHandle,
+    app: AppHandle<R>,
     state: State<'_, DatabaseState>,
 ) -> Result<usize, String> {
     let directory = resolve_directory(&app, &directory)?;
@@ -553,9 +553,22 @@ mod tests {
         let part = dir.join("model.bin.part");
         let installed = dir.join("model.bin");
 
+        // Cancel as soon as the transfer is demonstrably running: relying on a
+        // fixed sleep makes the test fail on a loaded machine, where the cancel
+        // thread can be scheduled after the whole download finished.
+        let cancel_part = part.clone();
         let cancel_handle = app.handle().clone();
         let cancel = std::thread::spawn(move || {
-            std::thread::sleep(Duration::from_millis(120));
+            let deadline = std::time::Instant::now() + Duration::from_secs(10);
+            while std::time::Instant::now() < deadline {
+                let started = std::fs::metadata(&cancel_part)
+                    .map(|meta| meta.len() > 0)
+                    .unwrap_or(false);
+                if started {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(2));
+            }
             let registry = cancel_handle.state::<DownloadRegistry>();
             cancel_download(
                 "qwen3-4b-gguf".to_string(),
@@ -645,6 +658,61 @@ mod tests {
             std::fs::read_dir(&dir).expect("read model dir").count(),
             0,
             "a refused variant must not create any file"
+        );
+        assert_eq!(installed_rows(&app), 0);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    /// Deleting a variant must touch only the files its install record names:
+    /// another variant's weights in the same directory survive, and a recorded
+    /// file the user already removed does not block the cleanup.
+    #[test]
+    fn removing_a_variant_leaves_files_it_did_not_install() {
+        let dir = temp_dir("command-remove");
+        let app = crate::mock_app!();
+        let weights = dir.join("model.bin");
+        let other_variant = dir.join("other-variant.bin");
+        std::fs::write(&weights, b"weights").expect("write weights");
+        std::fs::write(&other_variant, b"other").expect("write other variant");
+
+        let database = match app.state::<DatabaseState>().inner() {
+            DatabaseState::Ready(database) => database,
+            DatabaseState::Failed(reason) => panic!("database unavailable: {reason}"),
+        };
+        // `already-gone.bin` is recorded but no longer on disk.
+        for name in ["model.bin", "already-gone.bin"] {
+            database
+                .with_connection(|conn| {
+                    model_files::upsert(
+                        conn,
+                        &model_files::InstalledModelFile {
+                            model_id: "qwen3-4b-gguf".to_string(),
+                            variant_id: "qwen3-4b-q4km".to_string(),
+                            category: "llm".to_string(),
+                            file_name: name.to_string(),
+                            size_bytes: 7,
+                            sha256: "0".repeat(64),
+                            installed_at: String::new(),
+                        },
+                    )
+                })
+                .expect("record install");
+        }
+
+        let removed = remove_model_files(
+            "qwen3-4b-gguf".to_string(),
+            "qwen3-4b-q4km".to_string(),
+            dir.to_string_lossy().into_owned(),
+            app.handle().clone(),
+            app.state::<DatabaseState>(),
+        )
+        .expect("remove variant files");
+
+        assert_eq!(removed, 2, "both records are gone, the missing file included");
+        assert!(!weights.exists(), "the recorded file must be deleted");
+        assert!(
+            other_variant.exists(),
+            "a file this variant did not install must survive"
         );
         assert_eq!(installed_rows(&app), 0);
         std::fs::remove_dir_all(&dir).ok();

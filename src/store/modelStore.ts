@@ -3,6 +3,10 @@ import type { ModelRecord, TestRun } from "@/domain/types";
 import { modelCatalog } from "@/data/modelCatalog";
 import { demoFixturesEnabled, demoTestRuns } from "@/fixtures";
 import {
+  clearTestRuns as clearStoredTestRuns,
+  listTestRuns,
+} from "@/services/labService";
+import {
   canManageModelFiles,
   cancelModelDownload,
   downloadModel,
@@ -32,7 +36,7 @@ interface ModelState {
   uninstallVariant: (modelId: string, variantId: string, directory: string) => Promise<void>;
   setDefaultVariant: (modelId: string, variantId: string) => void;
   addTestRun: (run: TestRun) => void;
-  clearTestRuns: () => void;
+  clearTestRuns: () => Promise<void>;
 }
 
 export function downloadKey(modelId: string, variantId: string): string {
@@ -88,7 +92,8 @@ function ensureProgressSubscription(): void {
 /**
  * Model installation state comes from SQLite rows written after a verified
  * download. Nothing is installed until that happened, and no progress is
- * simulated. Test history stays empty until a real engine produces a run.
+ * simulated. Test history is read from `test_runs`; every stored row names what
+ * produced it (inference, file inspection or demo fixture).
  */
 export const useModelStore = create<ModelState>()((set, get) => ({
   models: modelCatalog,
@@ -115,9 +120,11 @@ export const useModelStore = create<ModelState>()((set, get) => ({
     set({ storage: "loading", storageError: null });
     try {
       const files = await listModelFiles();
+      const runs = await listTestRuns();
       set((state) => ({
         installedFiles: files,
         models: withInstalledFlags(state.models, files),
+        testRuns: runs,
         storage: "ready",
         storageError: null,
       }));
@@ -219,5 +226,12 @@ export const useModelStore = create<ModelState>()((set, get) => ({
 
   addTestRun: (run) => set((state) => ({ testRuns: [run, ...state.testRuns].slice(0, 40) })),
 
-  clearTestRuns: () => set({ testRuns: [] }),
+  clearTestRuns: async () => {
+    // The desktop history lives in SQLite; clearing only the in-memory copy
+    // would show the rows again on the next launch.
+    if (!demoFixturesEnabled && canManageModelFiles()) {
+      await clearStoredTestRuns();
+    }
+    set({ testRuns: [] });
+  },
 }));

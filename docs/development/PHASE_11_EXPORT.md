@@ -1,7 +1,19 @@
 # PHASE 11 — Export
 
-- 状态：`NOT_STARTED`
+- 状态：`IN_PROGRESS`（单文件「另存为」已接入；批量目录导出与格式选项未开始）
 - 依赖：Phase 9、Phase 10
+
+## 已完成（2026-11-28）
+
+- `dialog:allow-save` + `write_subtitle_file`：逐个变体弹系统保存对话框，Rust 写入精确 UTF-8 字节；取消不写文件；父目录不存在时报错而不是自建（ADR-023）。
+- 浏览器预览仍为下载；toast 与底部说明区分「已保存 / 已下载」。
+- 测试：`export_commands::tests`（字节一致、BOM、缺目录、目录/空路径）、`exportService.test.ts`（下载 / 保存 / 取消 / 写失败）。
+
+## 待完成
+
+- 批量导出到同一目录（`export_subtitles`）、文件名模板、覆盖确认。
+- ASS 与纯文本格式、CRLF 换行选项。
+- 导出报告（条数 / 跳过原因 / 质量警告）作为可保存文件。
 
 ## 目标
 

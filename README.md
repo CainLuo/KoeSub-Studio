@@ -42,6 +42,9 @@ npm run dev
 # 类型检查 + 生产构建
 npm run build
 
+# 前端单元测试（Vitest + jsdom）
+npm test
+
 # 桌面应用开发（编译 Rust 外壳并启动窗口）
 npm run tauri:dev
 

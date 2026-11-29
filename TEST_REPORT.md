@@ -463,3 +463,108 @@ cargo test --lib --ignored network -> FAILED: Unable to connect ... connection t
 
 - 界面内修改主题/密度/模型目录后重启是否保留、写失败提示的渲染：需人工（`TESTING.md` M-10 / M-11）。本轮不做合成输入。
 - Windows / Linux 的数据库路径与权限未验证。
+
+## 15. 前端自动化测试（2026-11-28）
+
+### 15.1 检查
+
+| 检查项 | 命令 | 结果 |
+| --- | --- | --- |
+| 前端单元测试 | `npm test`（Vitest 5.1.2 + jsdom） | 通过，7 个文件 28 passed，672 ms |
+| Rust 单元测试 | `cargo test --lib` | 通过，33 passed / 1 ignored（新增 A-24） |
+| TypeScript | `npx tsc -b` | 退出码 0（测试文件一并检查） |
+| 前端构建 | `npm run build` | 退出码 0，`index-B27grbqO.js` 473.93 kB（gzip 143.03 kB），与引入测试前一致 |
+
+### 15.2 断言落在哪里
+
+| 断言 | 观察到的真实对象 |
+| --- | --- |
+| 设置读失败不冒充已保存 | `appStore.settingsError` 含原因，`settings` 仍是默认值 |
+| 设置 300 ms 合并 | `saveSettings` 只被调 1 次，参数是两次改动后的快照 |
+| 设置写失败 | `settingsError` 含「设置没有写入本地数据库」与「本次运行」；改动仍显示在界面上 |
+| 取消不是失败 | `downloads[key].state === "cancelled"` 且 `downloadVariant` 正常 resolve |
+| 真错误是失败 | `downloadVariant` 抛出同一错误对象，`state === "failed"` |
+| 无 SHA-256 不下发 | `downloadModel` mock 零调用 |
+| 项目写合并 / 切项目先写盘 | `saveProjectCues` 调用次数、`(projectId, cues)` 参数 |
+| 项目写失败 | `persistence === "unavailable"`，`persistenceError` 含原因 |
+| 非桌面环境 | 各 service 抛自己的错误类（`FilePickerUnavailable` / `MediaProbeUnavailable` / `ModelServiceUnavailable` / `PersistenceUnavailable`） |
+| 实验室桩不产出记录 | promise 拒绝 `EngineUnavailableError`，进度停在 10，无 `error` 日志出现在取消分支 |
+| 删除变体只删自己的文件 | 磁盘上记录文件消失、同目录其他变体文件保留、`model_files` 0 行 |
+
+### 15.3 未覆盖
+
+- 任何渲染结果：jsdom 不证明样式、对比度或布局；界面文案仍需人工（`TESTING.md` M 项）。
+- 真实系统能力：文件对话框、SQLite 命令、网络下载、推理引擎仍是 M 项。
+- `model-download-progress` 事件到 store 的映射：事件桥只在桌面壳存在，测试里以 store 的 action 覆盖分类逻辑。
+
+## 16. 模型兼容性体检与测试记录（2026-11-28，Phase 4 第一半）
+
+### 16.1 检查
+
+| 检查项 | 命令 | 结果 |
+| --- | --- | --- |
+| Rust 单元测试 | `cargo test --lib` | 通过，50 passed / 1 ignored（新增 `gguf` 4 项、`db::test_runs` 5 项、迁移 v2 1 项、`lab_commands` 7 项） |
+| Rust 库构建（不含 dev-dependencies） | `cargo build --lib` | 退出码 0 |
+| 前端单元测试 | `npm test` | 通过，7 文件 30 passed（`labService` 新增 2 项） |
+| TypeScript | `npx tsc -b` | 退出码 0 |
+| 前端构建 | `npm run build` | 退出码 0，`index-D5UPjY93.js` 475.65 kB（gzip 143.55 kB） |
+
+### 16.2 断言落在哪里
+
+| 断言 | 观察到的真实对象 |
+| --- | --- |
+| 头部量化与目录一致 | 用真实临时 GGUF 文件（手写头部，`general.file_type = 15`）跑命令，日志含「头部声明 file_type=15（q4_k_m），与目录一致」 |
+| 量化不一致是失败 | 同一请求把头部换成 file_type=7（Q8_0）→ `errorSummary` 含「文件与条目不对应」与 `q8_0` |
+| 文件被删不当成已安装 | `model_files` 有行、磁盘无文件 → `errorSummary` 含「找不到这些文件」与文件名 |
+| 大小不符算损坏 | 记录字节数比磁盘多 1 → 「文件大小与安装记录不一致」 |
+| 未安装不说假话 | 无 `model_files` 行 → 「请在模型中心下载」，仍写入一条失败记录 |
+| 后端不在变体列表 | 请求 `metal`、变体只发布 `cpu` → `Runtime mismatch` |
+| 缺引擎是唯一预留失败 | 文件全通过时 `errorSummary` 只含 `Missing runtime dependency`，状态 `failed`，`dataSource: "inspection"`，`test_runs` 恰好 1 行 |
+| 记录不带绝对路径 | 该行全部日志都不含临时模型目录的绝对路径 |
+| 迁移不丢历史 | 先停在 v1 并插入一条 `engine` 记录 → 迁移到 v2 后行仍在，`inspection` 可写入 |
+| 历史可读可清空 | 两次体检 → `list_test_runs` 2 条且最新在前 → `clear_test_runs` 返回 2 且再查为空 |
+| 浏览器预览不假装 | `runCompatibilityTest` 拒绝为 `LabDesktopRequiredError`；`runLabTest` 进度停在 30 且不产出 `TestRun` |
+
+### 16.3 行为
+
+- 体检逐项：平台（OS / 架构 / 家族）、安装记录、磁盘文件与大小、GGUF 头部（magic、版本、张量数、架构）、量化核对、内存预算（模型大小 > 70% 本机内存时给警告）、后端是否在变体发布列表、推理运行时。
+- 由于没有推理运行时，体检结果**总是** `failed`，原因行固定为 `Missing runtime dependency: …`；`metrics` 全为 `null`，`transcript` 为空，不加载模型。
+- 记录由后端写入 `test_runs`，`modelStore.hydrate()` 在启动时读回（上限 40 条），「清空」删除数据库行而不是只清内存。
+- 旧数据：迁移 v2 重建 `test_runs`（SQLite 不能就地改 CHECK），已有行原样搬运。
+
+### 16.4 未覆盖
+
+- 真实 2.33 GiB `Qwen3-4B-Q4_K_M.gguf` 跑一次体检：本机仍无法访问 `huggingface.co`，临时文件是手写头部的合成 GGUF（只验头部逻辑，不验真实文件的元数据规模）。
+- 界面渲染：体检日志、来源徽章、「清空」后的列表需要人工确认（`TESTING.md` M-12 / M-18）。
+- 推理与真实指标：本 Phase 未接入任何引擎，`dataSource: "engine"` 路径仍无实现。
+
+## 17. 字幕原生保存（2026-11-28）
+
+### 17.1 检查
+
+| 检查项 | 命令 | 结果 |
+| --- | --- | --- |
+| Rust 单元测试 | `cargo test --lib` | 通过，54 passed / 1 ignored（新增 `export_commands` 4 项） |
+| Rust 库构建 | `cargo build --lib` | 退出码 0（`dialog:allow-save` 与 `generate_handler!` 在发布配置下通过） |
+| 前端单元测试 | `npm test` | 通过，8 文件 34 passed（新增 `exportService` 4 项） |
+| TypeScript | `npx tsc -b` | 退出码 0 |
+| 前端构建 | `npm run build` | 退出码 0，`index-CTipOE_3.js` 476.82 kB（gzip 143.88 kB） |
+
+### 17.2 断言落在哪里
+
+| 断言 | 观察到的真实对象 |
+| --- | --- |
+| 写入字节与内容一致 | 临时目录里的真实文件，`read_to_string` 与传入字符串全等，返回字节数等于 `contents.len()` |
+| BOM 只来自内容 | 带 BOM 的文件前 3 字节是 `EF BB BF`；不带 BOM 的不是；写入器不自行增删 |
+| 不自动建目录 | 父目录不存在 → 错误含「保存目录不存在」，且该目录仍然不存在 |
+| 目录或空路径被拒 | 目标是目录 → 「不是文件」；空格路径 → 「没有选择保存位置」 |
+| 浏览器预览不弹对话框 | `save()` 未调用、`write_subtitle_file` 未调用，调用的是下载函数 |
+| 桌面写入走所选路径 | `save()` 参数含 `defaultPath`；`invoke("write_subtitle_file", { path, contents })` 参数完全一致；返回 `mode: "file"` 与字节数 |
+| 取消不写文件 | `save()` 返回 `null` → `mode: "cancelled"`，后端与下载都未被调用 |
+| 写失败不报成功 | 后端拒绝 → promise 抛出含「保存目录不存在」的错误 |
+
+### 17.3 未覆盖
+
+- 系统保存对话框本身（打开、默认名、取消按钮）需要人工点击：不做合成输入（`TESTING.md` M-19）。
+- 导出的 SRT 在 Jellyfin / Plex / VLC 里的实际显示未验证（无播放器环境）。
+- 批量导出到同一目录、文件名模板、覆盖确认、ASS / 纯文本与 CRLF 选项：仍属 Phase 11 未完成部分。

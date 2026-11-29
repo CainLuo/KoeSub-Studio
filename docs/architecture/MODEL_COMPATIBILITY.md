@@ -48,12 +48,14 @@
 
 | 条件 | 结果 | 说明 |
 | --- | --- | --- |
-| 任何测试请求 | 失败 | `Missing runtime dependency: … engine adapter 尚未实现（Phase 4 接入）` |
-| 变体未安装 | 失败（同上） | 日志说明模型文件未安装，并提示可在模型中心下载 |
+| 兼容性体检（桌面） | 记录为 `failed` | 逐项检查安装记录 / 文件 / GGUF 头部 / 量化 / 内存 / 后端；唯一固定失败是 `Missing runtime dependency`，指标全为 `null`，`dataSource: "inspection"` |
+| 兼容性体检（浏览器预览） | `LabDesktopRequiredError` | 读不到模型文件与数据库，不产出记录 |
+| 推理测试 | 失败 | `Missing runtime dependency: … engine adapter 尚未实现`，不写记录 |
+| 变体未安装 | 体检失败 | 日志与 `errorSummary` 说明先到模型中心下载 |
 | 用户取消 | 取消 | 不生成 `TestRun`，不写历史 |
-| 成功路径 | 不存在 | 没有任何引擎可产出指标；不保存空测试记录 |
+| 推理成功路径 | 不存在 | 没有任何引擎可产出指标 |
 
-`src/services/labService.ts` 不会生成 `TestRun`：它只记录已知事实后抛出 `EngineUnavailableError`。这样历史记录里不会出现没有任何测量的条目。
+体检记录写得进历史，是因为每一项都是真实观察（`model_files` 行、磁盘元数据、GGUF 头部字节、`sysinfo` 内存）；它**不**声称模型能推理，界面按 `dataSource` 显示「文件体检」。推理路径仍不会生成 `TestRun`。
 
 Phase 4 接入真实引擎后，以下后缀才会重新生效：
 
@@ -82,4 +84,4 @@ Phase 4 接入真实引擎后，以下后缀才会重新生效：
 3. 有参考文本时计算 CER / WER；无参考文本时保持 `null`。
 4. 失败必须返回结构化错误码与用户可执行的建议。
 5. 测试记录写入 SQLite，字段与 `TestRun` 一致。
-6. 所有结果 `dataSource: "engine"`，UI 不显示任何「模拟」标记。
+6. 推理结果 `dataSource: "engine"`，UI 显示「真实推理」；体检结果保持 `inspection`，两者不可混用（ADR-022）。

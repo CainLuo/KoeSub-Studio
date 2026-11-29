@@ -330,7 +330,8 @@ export function LabConfigPanel({
                 pushToast({
                   tone: "info",
                   title: "为什么测试会失败",
-                  description: "推理引擎尚未实现（Phase 4）。运行只会返回 Missing runtime dependency，不会加载模型或生成指标。",
+                  description:
+                    "推理引擎尚未实现。兼容性测试会检查安装记录、文件、GGUF 头部与量化并写入测试记录；任何推理指标仍为空，运行以 Missing runtime dependency 结束。",
                 })
               }
               className="mt-1.5 w-full text-center text-[10px] text-ink-3 transition-colors hover:text-ink-2"

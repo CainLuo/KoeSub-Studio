@@ -145,6 +145,42 @@
 - **影响**：新建项目必须在桌面应用中完成；Phase 11 的「另存为」需要另行申请 `dialog:allow-save` 与 fs 权限，不能复用本 ADR 的开放范围。
 - **替代方案（未采用）**：HTML `<input type="file">`（WebView 只给 `File` 对象，拿不到可持久化的绝对路径，且无法做原生目录选择）；`tauri-plugin-fs` + 手写路径输入（既不合规也不诚实）。
 
+## ADR-023：字幕保存走系统对话框 + Rust 写入，只授予 `dialog:allow-save`
+
+- **背景**：导出一直用浏览器 `Blob` 下载，桌面应用里不会弹保存对话框，文件去向由 WebView 决定；`TESTING.md` B-09（原生保存后的编码/文件名）因此一直无法验证。
+- **决策**：
+  1. 前端用 `@tauri-apps/plugin-dialog` 的 `save()` 选路径，取消返回 `null`，不写任何文件。
+  2. 新命令 `write_subtitle_file(path, contents)` 只做「把给出的 UTF-8 字节写到路径」：不拼接扩展名、不改换行、不增删 BOM——BOM 已经在 `buildSrt` 里定好，预览与磁盘字节一致。
+  3. 父目录不存在或目标是目录时直接报错，不自动建目录（用户找不到自己没选过的目录）。
+  4. 能力文件只新增 `dialog:allow-save`，不引入 `fs` 插件：写文件走我们自己的命令，权限面比开放 `fs:allow-write` 小。
+  5. 浏览器预览没有系统对话框，仍然下载；界面文案区分「已保存」与「已下载」。
+- **影响**：`ExportModal` 的导出变为异步（逐个变体弹对话框，取消则停止后续），按钮在写入时禁用；新增 `src/services/exportService.ts`。批量写到同一目录仍属 Phase 11 的 `export_subtitles`。
+- **替代方案（未采用）**：`@tauri-apps/plugin-fs` 的 `writeTextFile`（需要更宽的 `fs` 权限）；前端直接 `Blob` + `download`（就是现状，无法选位置）。
+
+## ADR-022：兼容性体检只报告实测，`test_runs` 增加 `inspection` 来源
+
+- **背景**：Phase 4 要求模型测试中心把结果写入 `test_runs`。但本版本没有可用的推理运行时（llama.cpp / ONNX Runtime 适配器尚未接入），而规格同时禁止伪造指标。若把「没跑成」当记录写，历史里就会出现在没有测量的数据；若完全不写，测试中心永远没有真实记录。
+- **决策**：
+  1. 拆出**兼容性体检**：检查 `model_files` 安装记录、文件是否在磁盘上、文件大小是否与记录一致、GGUF 头部（magic / 版本 / 架构 / 张量数）、头部 `general.file_type` 与目录量化是否对应、模型大小与本机内存、请求的后端是否在变体发布列表里。全部来自真实文件与真实平台事实。
+  2. 推理运行时缺失作为**一条明确的失败检查**返回（`Missing runtime dependency: …`），因此当前体检结果状态总是 `failed`；没有加载模型，也没有任何推理指标，`metrics` 全部为 `null`。
+  3. `test_runs.data_source` 扩为 `mock | engine | inspection`，迁移 v2 重建表并原样搬运已有行。体检记录标 `inspection`，界面显示「文件体检」，不会被读成真实推理。
+  4. 记录由后端写入并回读（`list_test_runs` / `clear_test_runs`），历史不再只存在内存。日志按检查项逐条写入，包含文件名而**不**包含绝对路径。
+  5. GGUF 头部解析自己写（`src-tauri/src/gguf.rs`），不引入新依赖：只读头部，跳过不用的元数据，设有 64 MB 元数据上限与数组深度上限。无法命名的 `file_type` 保留原始数字，不猜名字。
+- **影响**：`SCHEMA_VERSION` 升到 2；`TestRun.dataSource` 增加一个取值，`HistoryPanel` / `LabResultPanel` 按来源显示徽章；体检记录里 `audioName` 为空、`transcript` 为空。推理测试路径不变（仍抛 `EngineUnavailableError`，不写记录）。
+- **替代方案（未采用）**：把体检结果标成 `engine`（会在历史里冒充真实推理）；只返回不落库（历史仍是内存态，B-08 无法关闭）；在体检里伪造加载时间与 RTF（直接违反数据诚实）。
+
+## ADR-021：前端单元测试用 Vitest + jsdom，不引入浏览器端到端
+
+- **背景**：`TESTING.md` 的 B-01～B-06 都是前端分支（设置读写失败、下载失败分类、项目合并写入、纯函数、非桌面环境报错、实验室桩），此前只能靠人工点。ADR-019 §11 当时明确「不引入前端测试框架」，于是这些分支一直没有断言。
+- **决策**：
+  1. 依赖 `vitest` + `jsdom`（均为 devDependencies，MIT）：跑在真实 ESM 与 Vite 解析下，`@/*` 别名与 `tsconfig.app.json` 一致；`environment: "jsdom"` 是因为 store 会读 `window.localStorage`，service 会问 `isTauri()`。
+  2. 独立 `vitest.config.ts`，不合并进 `vite.config.ts`：测试不需要 React/Tailwind 插件，避免测试环境与打包配置互相牵连。
+  3. 测试文件与被测模块同目录（`src/**/*.test.ts`），`npm test` 跑一次全量；`tsc -b` 也检查它们，所以测试代码的严格类型与源码一致。
+  4. 断言落在真实产物上：zustand store 最终 state、写入参数、抛出的错误类型与文案；只 mock `src/services/` 这一层（系统能力的边界），不 mock 被测逻辑。
+  5. 不引入 Playwright/Cypress：真实窗口点击、系统文件对话框与下载链路仍按 `TESTING.md` 的 M 项人工验收，不做合成输入。
+- **影响**：B-01～B-06 变为 A-17～A-23；`remove_model_files` 的 B-07 由 Rust 侧 A-24 覆盖。前端测试增加约 1 个 devDependency 树，只在开发期安装，不进构建产物（`npm run build` 产物体积未变）。
+- **替代方案（未采用）**：`node --test` + Node 原生类型剥离（无法解析 `@/*` 别名，也不提供 DOM 全局，store 与 service 一导入就报错）；Playwright 组件测试（为几个纯逻辑分支引入浏览器与下载量，代价过大）。
+
 ## ADR-020：设置存 SQLite 的 `settings` 表，不再用 zustand `persist`
 
 - **背景**：Phase 1 把设置写进 `localStorage["koesub.app"]`；Phase 2 建了 `settings` 表却一直没用（`TASKS.md` §3 列为限制）。清浏览器数据或换机器就丢配置，旧快照里还可能残留已删除的 `llmApiKey`。
@@ -172,6 +208,6 @@
   8. 进度用 `model-download-progress` 事件（每 256 KiB 一次），前端 store 不做定时器推算。
   9. 取消与失败必须可区分：`download_model` 拒绝 `DownloadFailure { kind: cancelled | failed, message }`，前端按 `kind` 显示「已暂停 · 可续传」（`.part` 保留，进度按磁盘长度上报）或「下载失败」。不用错误文案匹配来判断，也不把取消当成失败。
   10. 只安装单文件变体：`DownloadRequest.files` 为完整文件列表，`len() != 1` 在传输前拒绝，避免只下第一个文件就写入 `model_files` 行。
-  11. 命令层测试用 `tauri` 的 `test` feature（只写在 dev-dependencies，不进发布包）：`MockRuntime` + 内存 SQLite 建无窗口 App，直接 `block_on(download_model(...))`，把失败分类、`.part` 保留与 `model_files` 行都变成可断言的事实。代价是 `download_model` 与 `resolve_directory` 泛型到 `R: Runtime`；用 `cargo build --lib` 单独确认发布配置仍编译。不引入前端测试框架（见 `TEST_REPORT.md` §13.5 的剩余边界）。
+  11. 命令层测试用 `tauri` 的 `test` feature（只写在 dev-dependencies，不进发布包）：`MockRuntime` + 内存 SQLite 建无窗口 App，直接 `block_on(download_model(...))`，把失败分类、`.part` 保留与 `model_files` 行都变成可断言的事实。代价是 `download_model`、`resolve_directory` 与 `remove_model_files` 泛型到 `R: Runtime`；用 `cargo build --lib` 单独确认发布配置仍编译。当时未引入前端测试框架，该缺口已由 ADR-021 补齐。
 - **影响**：下载需要真实网络；本机到 `huggingface.co` 超时，实际拉取未验证（见 `TEST_REPORT.md` §13）。下载队列、限速、分片并发未实现。
 - **替代方案（未采用）**：`reqwest`（async + tokio，功能过剩）；`tauri-plugin-http`（大文件流经前端，内存与可靠性更差）；shell 调 `curl`（跨平台与错误处理不可控）。

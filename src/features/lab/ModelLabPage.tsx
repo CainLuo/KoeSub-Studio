@@ -21,6 +21,7 @@ type LabTab = "single" | "compare" | "history";
 export function ModelLabPage() {
   const models = useModelStore((state) => state.models);
   const testRuns = useModelStore((state) => state.testRuns);
+  const modelDirectory = useAppStore((state) => state.settings.modelDirectory);
   const pushToast = useAppStore((state) => state.pushToast);
   const [searchParams] = useSearchParams();
   const [tab, setTab] = useState<LabTab>("single");
@@ -54,6 +55,7 @@ export function ModelLabPage() {
       language: config.language,
       threads: config.threads,
       temperature: config.temperature,
+      directory: modelDirectory,
     });
   };
 
@@ -74,10 +76,11 @@ export function ModelLabPage() {
       <div className="flex items-center gap-2.5 rounded-[10px] border border-warn/20 bg-warn/[0.045] px-3.5 py-2.5">
         <FlaskConical size={14} className="shrink-0 text-warn" />
         <p className="flex-1 text-[11px] leading-relaxed text-ink-2">
-          <span className="font-medium text-warn">引擎未接入：</span>
-          运行测试会立即失败并返回
+          <span className="font-medium text-warn">推理引擎未接入：</span>
+          兼容性测试会真实检查安装记录、磁盘文件、GGUF 头部与量化声明，并把结果写入测试记录；
+          但不会有任何推理指标，运行仍以
           <span className="mx-1 rounded bg-warn/10 px-1 font-mono text-[9.5px] text-warn">Missing runtime dependency</span>
-          ，不会加载模型，也不会生成任何指标或测试记录。真实测试将在 Phase 4 实现。
+          结束。推理测试将在后续阶段接入。
         </p>
         <Info size={13} className="hidden shrink-0 text-ink-3 sm:block" />
       </div>

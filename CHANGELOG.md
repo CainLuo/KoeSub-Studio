@@ -2,6 +2,45 @@
 
 所有重要变更记录在此。格式参考 Keep a Changelog，版本遵循语义化版本。
 
+## [Unreleased] — 2026-11-28（字幕原生保存）
+
+### 新增
+
+- `src-tauri/src/export_commands.rs`：`write_subtitle_file(path, contents)` 把精确 UTF-8 字节写到用户选定的路径；父目录不存在或目标是目录时报错，不自动建目录。
+- `src/services/exportService.ts`：桌面弹系统保存对话框（`dialog:allow-save`）后调命令；取消不写文件；浏览器预览回退下载。
+- 测试：`export_commands::tests`（字节一致、BOM 来自内容、缺目录不建、目录/空路径拒绝）与 `exportService.test.ts`（下载 / 保存 / 取消 / 写失败）。
+
+### 变更
+
+- `ExportModal` 导出改为异步：逐个变体弹对话框，取消则停止后续；写入中按钮禁用；toast 区分「已保存 / 已下载 / 已取消」，底部说明不再声称「直接写入下载目录」（ADR-023）。
+
+## [Unreleased] — 2026-11-28（模型兼容性体检）
+
+### 新增
+
+- `src-tauri/src/lab_commands.rs`：`run_compatibility_test` 对已安装变体做真实体检（安装记录、磁盘文件与大小、GGUF 头部、头部量化与目录是否一致、内存预算、后端是否在变体发布列表），结果写入 `test_runs`；`list_test_runs` / `clear_test_runs` 让历史不再只存在内存。
+- `src-tauri/src/gguf.rs`：只读 GGUF 头部解析（magic / 版本 / 架构 / `general.file_type`），元数据 64 MB 与嵌套深度上限，无新依赖。
+- `src-tauri/src/db/test_runs.rs` + 迁移 v2：`test_runs.data_source` 扩为 `mock | engine | inspection`，重建表时原样搬运已有行。
+- 前端：`labService.runCompatibilityTest` / `listTestRuns` / `clearTestRuns`；浏览器预览抛 `LabDesktopRequiredError`，不假装已检查。`modelStore.hydrate()` 从数据库读取测试历史，「清空」会删除库里的行。
+
+### 变更
+
+- `TestRun.dataSource` 增加 `"inspection"`；历史与结果面板按来源显示「示例数据 / 真实推理 / 文件体检」，体检结果不再挂着 `NOT_IMPLEMENTED` 徽章。
+- 推理测试路径不变：仍抛 `EngineUnavailableError` 且不写记录；兼容性体检以 `Missing runtime dependency` 失败结束，所有推理指标为 `null`。
+
+## [Unreleased] — 2026-11-28（前端自动化测试）
+
+### 新增
+
+- 依赖 `vitest` + `jsdom`（devDependencies）与 `vitest.config.ts`；`npm test` 跑 `src/**/*.test.ts`，`tsc -b` 同时检查测试代码（ADR-021）。
+- 前端测试 7 个文件 28 项：`src/lib/format.test.ts`（字节/时间码/截断）、`src/domain/srt.test.ts`（空行跳过、编号连续、双语拼接、BOM）、`src/store/appStore.test.ts`（设置读取合并、300 ms 合并写入、读写失败提示）、`src/store/modelStore.test.ts`（取消→已暂停 / 真错误→失败 / 无 SHA-256 不发请求）、`src/store/projectStore.test.ts`（写入合并、切项目前落盘、写失败状态）、`src/services/unavailable.test.ts`（非桌面环境抛各自错误）、`src/services/labService.test.ts`（不产出 `TestRun`）。
+- Rust：`removing_a_variant_leaves_files_it_did_not_install` 固定「删除变体只删记录里的文件」。
+
+### 变更
+
+- `remove_model_files` 泛型到 `R: Runtime`（与 `download_model` 一致），以便 mock App 直接调用；发布配置仍由 `cargo build --lib` 验证。
+- `TESTING.md`：B-01～B-07 转为 A-17～A-24，只剩 B-08（Phase 4）与 B-09（Phase 11）。
+
 ## [Unreleased] — 2026-11-28（设置持久化）
 
 ### 新增

@@ -27,7 +27,7 @@
 | `Missing model file:` | 变体未安装（Phase 3 下载器可用后） | 在模型中心下载并校验 |
 | `Missing runtime dependency:` | 当前任何引擎请求；`engineState === "coming_soon"` | 等待 Phase 4 接入；当前不会产生任何指标 |
 
-这些字符串由 `labService` 生成，UI 直接展示，不做二次解释性改写。`EngineUnavailableError` 不产生 `TestRun`，因此历史记录里不会出现无测量的条目。
+这些字符串由 `labService` 生成，UI 直接展示，不做二次解释性改写。推理路径的 `EngineUnavailableError` 不产生 `TestRun`；兼容性体检由后端写入记录（`dataSource: "inspection"`），记录里只有逐项检查的真实结果，没有任何推理指标。
 
 ## 4. 字幕与时间轴
 

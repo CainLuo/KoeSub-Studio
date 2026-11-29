@@ -2,13 +2,8 @@ import { useMemo, useState } from "react";
 import { Download, FileText, TriangleAlert } from "lucide-react";
 import type { SubtitleCue } from "@/domain/types";
 import { analyzeSubtitleQuality } from "@/domain/quality";
-import {
-  buildSrt,
-  downloadTextFile,
-  srtFileNames,
-  srtVariantLabels,
-  type SrtVariant,
-} from "@/domain/srt";
+import { buildSrt, srtFileNames, srtVariantLabels, type SrtVariant } from "@/domain/srt";
+import { canChooseSaveLocation, saveSubtitleFile } from "@/services/exportService";
 import { formatSrtTime } from "@/lib/format";
 import { useAppStore } from "@/store/appStore";
 import { Modal } from "@/components/ui/Modal";
@@ -46,20 +41,49 @@ export function ExportModal({
   const toggle = (variant: SrtVariant) =>
     setSelected((current) => ({ ...current, [variant]: !current[variant] }));
 
-  const handleExport = () => {
-    if (selectedCount === 0) return;
-    let exported = 0;
-    for (const variant of variants) {
-      if (!selected[variant]) continue;
-      const content = buildSrt(cues, variant, settings.srtBom);
-      downloadTextFile(srtFileNames[variant], content);
-      exported += 1;
+  const [exporting, setExporting] = useState(false);
+
+  const handleExport = async () => {
+    if (selectedCount === 0 || exporting) return;
+    setExporting(true);
+    let saved = 0;
+    let cancelled = false;
+    try {
+      for (const variant of variants) {
+        if (!selected[variant]) continue;
+        const content = buildSrt(cues, variant, settings.srtBom);
+        const result = await saveSubtitleFile(srtFileNames[variant], content);
+        if (result.mode === "cancelled") {
+          cancelled = true;
+          break;
+        }
+        saved += 1;
+      }
+    } catch (error) {
+      pushToast({
+        tone: "bad",
+        title: "导出失败",
+        description: error instanceof Error ? error.message : String(error),
+      });
+      return;
+    } finally {
+      setExporting(false);
+    }
+
+    if (saved === 0) {
+      pushToast({
+        tone: "neutral",
+        title: "已取消导出",
+        description: "没有文件被写入；可以重新选择保存位置。",
+      });
+      return;
     }
     pushToast({
       tone: report.errorCount > 0 ? "warn" : "good",
-      title: `已导出 ${exported} 个 SRT 文件`,
-      description:
-        report.errorCount > 0
+      title: canChooseSaveLocation() ? `已保存 ${saved} 个 SRT 文件` : `已下载 ${saved} 个 SRT 文件`,
+      description: cancelled
+        ? `其余文件已取消。${report.errorCount > 0 ? `包含 ${report.errorCount} 个质量错误，请在播放器中复核。` : ""}`
+        : report.errorCount > 0
           ? `包含 ${report.errorCount} 个质量错误，请在播放器中复核。`
           : "UTF-8 编码 · 日中字幕共用同一时间轴。",
     });
@@ -79,10 +103,10 @@ export function ExportModal({
           <Button
             variant="primary"
             icon={<Download size={13} />}
-            disabled={selectedCount === 0}
-            onClick={handleExport}
+            disabled={selectedCount === 0 || exporting}
+            onClick={() => void handleExport()}
           >
-            导出 {selectedCount} 个文件
+            {exporting ? "正在写入…" : `导出 ${selectedCount} 个文件`}
           </Button>
         </>
       }
@@ -175,7 +199,11 @@ export function ExportModal({
 
         <div className="flex items-center gap-2">
           <Badge tone="good">本地导出</Badge>
-          <span className="text-[9.5px] text-ink-3">文件直接写入下载目录，不会上传到任何服务器。</span>
+          <span className="text-[9.5px] text-ink-3">
+            {canChooseSaveLocation()
+              ? "保存位置由系统保存对话框选择，文件不会上传到任何服务器。"
+              : "浏览器预览写入下载目录；桌面应用可选择保存位置。"}
+          </span>
         </div>
       </div>
     </Modal>

@@ -15,6 +15,7 @@
 | 发布配置能否编译（不含 dev-dependencies） | `cd src-tauri && cargo build --lib` | 泛型命令、能力声明、插件注册 |
 | TypeScript 严格类型 | `npx tsc -b` | 0 错误才算通过 |
 | 前端生产构建 | `npm run build` | `tsc -b && vite build` |
+| 前端单元测试 | `npm test` | Vitest + jsdom，跑 `src/**/*.test.ts`；不启动浏览器、不模拟系统能力 |
 | 桌面壳 | `npm run tauri:dev` | 人工验收的唯一入口；日志在终端 |
 | 浏览器 UI 走查 | `npm run dev` | 不能验证任何桌面能力（数据库、文件选择、下载） |
 
@@ -40,22 +41,29 @@
 | A-14 | Rust · 设置存储 | 同一 key 覆盖写、未知 key 返回 `None` | `db::settings::tests::*` |
 | A-15 | 前端 | 严格类型检查 | `npx tsc -b` |
 | A-16 | 前端 | 生产构建 | `npm run build` |
+| A-17 | 前端 · 格式化 | `formatBytes`（0/负数/NaN、单位与位数）、`truncateMiddle`、SRT 时间码往返、`parseTimecode` 拒绝非法输入、`clamp` | `src/lib/format.test.ts` |
+| A-18 | 前端 · SRT 导出 | 跳过空行且编号连续、只输出所选语言、双语拼接不留空行、BOM 仅在要求时写入 | `src/domain/srt.test.ts` |
+| A-19 | 前端 · 设置 | 读出值合并到默认值之上并删旧键、读失败保留默认值并报原因、连改 300 ms 合并为一次写入、写失败提示「只在本次运行有效」、后续成功清除错误 | `src/store/appStore.test.ts` |
+| A-20 | 前端 · 模型下载 | `cancelled` → 已暂停且不抛错、`failed` → 标记失败并抛出、`sha256: null` 在调用后端前拒绝 | `src/store/modelStore.test.ts` |
+| A-21 | 前端 · 项目写入 | 连改合并为一次写入、切换项目前先写被离开的项目、写失败把 `persistence` 标成 `unavailable` | `src/store/projectStore.test.ts` |
+| A-22 | 前端 · 非桌面环境 | 文件选择、媒体探测、模型文件列表、项目列表各抛自己的不可用错误，不伪造结果 | `src/services/unavailable.test.ts` |
+| A-23 | 前端 · 实验室桩 | 只记日志并抛 `EngineUnavailableError`，进度停在 10；已取消则在加载前抛 `LabCancelledError` | `src/services/labService.test.ts` |
+| A-24 | Rust · 删除模型 | 只删记录里的文件；同目录其他变体文件保留；记录存在但磁盘已删除的文件不阻塞清理 | `model_commands::tests::removing_a_variant_leaves_files_it_did_not_install` |
+| A-25 | Rust · GGUF 头部 | 读出架构与 `general.file_type`（跳过不用的数组元数据）、非 GGUF 按 magic 拒绝、截断报位置、未命名 ftype 保留原始数字不编名字 | `gguf::tests::*` |
+| A-26 | Rust · 测试记录存储 | 字段往返、最新在前、限额、清空、未知 `data_source` 被 schema 拒绝 | `db::test_runs::tests::*` |
+| A-27 | Rust · 迁移 v2 | 从 v1 升级时已有测试记录原样保留，且 `inspection` 来源迁移后可写入 | `db::tests::the_provenance_migration_keeps_existing_runs` |
+| A-28 | Rust · 兼容性体检 | 已安装且量化一致的 GGUF：文件检查全通过、唯一失败是 `Missing runtime dependency`、记录写 `inspection` 且只写一条、日志不含绝对路径；头部量化与目录不符 / 文件被删 / 大小不符 / 未安装 / 后端不在变体列表均如实报错；历史可读可清空 | `lab_commands::tests::*` |
+| A-29 | 前端 · 兼容性测试环境 | 浏览器预览不读文件：`runCompatibilityTest` 抛 `LabDesktopRequiredError`，`runLabTest` 进度停在 30 且不产出记录 | `src/services/labService.test.ts` |
+| A-30 | Rust · 字幕写入 | 写入字节与传入内容完全一致、BOM 只在内容里存在时出现、父目录不存在不自动创建、目标是目录/空路径被拒绝 | `export_commands::tests::*` |
+| A-31 | 前端 · 导出路径选择 | 浏览器预览下载（不弹对话框）；桌面弹 `save()` 并把所选路径与内容交给 `write_subtitle_file`；取消不写文件；后端写入失败不报「已保存」 | `src/services/exportService.test.ts` |
 
 ### 1.1 待补自动化（B）
 
-按价值排序。前两项不需要新增依赖；B-04 起需要在 `DECISIONS.md` 记一个引入前端测试框架的决定。
+2026-11-28：B-01～B-07 已补完，成为 A-17～A-24（引入 Vitest，ADR-021）。B-08 随兼容性体检落地成为 A-26～A-28。
 
 | ID | 覆盖点 | 现状 | 卡在哪 |
 | --- | --- | --- | --- |
-| B-01 | 设置持久化的前端分支：读失败/写失败时显示原因，不假装已保存 | 待做 | 需要前端测试框架 |
-| B-02 | `modelStore` 失败分类映射（`cancelled` → 已暂停、`failed` → 失败、取消不弹 toast） | 待做 | 需要前端测试框架 |
-| B-03 | `projectStore` 300 ms 合并写入与切换项目 | 待做 | 需要前端测试框架 |
-| B-04 | 纯函数：SRT 导出文本、时间码格式化/解析、cue 拆分合并、`formatBytes` / `truncateMiddle` | 待做 | 可先抽成无 React 依赖的模块，再用 `node --test`（Node 24 原生跑 TS）；需记 ADR |
-| B-05 | `dialogService` / `mediaService` / `modelService` / `projectService` 在非 Tauri 环境抛不可用错误而不是静默失败 | 待做 | 同上 |
-| B-06 | `labService` 不产出 `TestRun`：只记日志并抛 `EngineUnavailableError` | 待做 | 同上 |
-| B-07 | `remove_model_files` 只删记录里的文件，不碰共享运行时 | 待做 | 需 mock app + 真实临时目录，可直接在 Rust 侧补 |
-| B-08 | `test_runs` 持久化（Phase 4） | 未开始 | 无引擎即无记录，先不写表 |
-| B-09 | 导出用原生保存对话框后的文件名/编码 | 未开始 | Phase 11 |
+| B-10 | 批量导出到同一目录（文件名模板、覆盖确认） | 未开始 | Phase 11 的 `export_subtitles` 尚未实现 |
 
 ## 2. 需人工验收清单（M）
 
@@ -74,7 +82,10 @@
 | M-09 | 多文件变体拒绝 | 详情里对含多个文件的变体（`sha256` 为 `null`，按钮禁用）用控制台调用命令 | 返回「包含 N 个文件…」且目录里没有新文件、没有安装记录 | 待人工 |
 | M-10 | 设置持久化 · 桌面 | 改主题 / 密度 / 模型目录 → 退出重开 | 三项都保留；日志无写库错误 | 待人工 |
 | M-11 | 设置持久化 · 浏览器 | `npm run dev` 改主题 → 刷新 | 保留（浏览器预览存 localStorage，不写数据库） | 待人工 |
-| M-12 | 模型实验室 · 引擎未接入 | 实验室 → 选任意模型 → 运行 | 日志说明缺运行时；进度不冒进到 100%；历史不新增记录 | 待人工 |
+| M-12 | 模型实验室 · 兼容性体检 | 桌面应用 → 实验室 → 选已安装变体 → 运行兼容性测试 | 日志逐条列出平台 / 安装记录 / 文件 / GGUF 头部 / 量化 / 内存 / 后端 / 推理运行时；历史新增一条「文件体检 · 失败」，失败原因说明缺运行时；所有推理指标为 `—` | 待人工 |
+| M-12b | 模型实验室 · 推理测试 | 同上，切到「推理测试」→ 选音频 → 运行 | 立即失败并返回 `Missing runtime dependency`；进度不冒进到 100%；历史不新增记录 | 待人工 |
+| M-19 | 字幕导出 · 原生保存 | 编辑器 → 导出字幕 → 选一种变体 → 导出 | 弹系统保存对话框（默认名 `japanese.srt` 等）；选中位置后文件写入且内容与预览一致；取消不写文件、弹窗不关；toast 区分「已保存」与「已下载」 | 待人工 |
+| M-18 | 测试历史持久化 | 做一次体检 → 退出重开 → 打开历史 → 清空 → 再重开 | 记录重启后仍在；清空后重启不再出现；「导出全部」的 JSON 含 `dataSource: "inspection"` | 待人工 |
 | M-13 | 原文校对中心 | 批量确认、快捷键、筛选 | 状态与计数同步，刷新后仍保留（已写库） | 待人工 |
 | M-14 | 字幕编辑器 | 拆分/合并/撤销重做/时间码、导出 SRT | 文本与时间码正确；导出的 SRT 在播放器里正常显示 | 待人工 |
 | M-15 | 主题与可访问性 | 暗/浅色、密度、减少动画 | 三种组合下文字对比度足够，动画可关闭 | 待人工 |

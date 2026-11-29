@@ -106,7 +106,9 @@ export function LabResultPanel({
           description={run ? `${run.modelName} · ${run.variantId}` : "尚未执行测试"}
           actions={
             <div className="flex items-center gap-1.5">
-              <Badge tone="neutral">NOT_IMPLEMENTED</Badge>
+              <Badge tone={run?.dataSource === "inspection" ? "info" : "neutral"}>
+                {run?.dataSource === "inspection" ? "文件体检" : "NOT_IMPLEMENTED"}
+              </Badge>
               <Badge tone={meta.tone} dot>{meta.label}</Badge>
             </div>
           }
@@ -197,7 +199,7 @@ export function LabResultPanel({
         <PanelHeader
           icon={<ScrollText size={14} />}
           title={run?.modelName.includes("VAD") ? "检测结果" : "日语识别结果"}
-          description="引擎未接入时不会产生识别文本"
+          description="体检记录不含识别文本；引擎未接入时也不会产生"
         />
         <div className="px-4 pb-4">
           {run?.errorSummary ? (

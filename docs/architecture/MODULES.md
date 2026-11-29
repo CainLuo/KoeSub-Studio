@@ -25,7 +25,7 @@ features ─► store ─► domain
 | `labels.ts` | 中文标签、Tone 映射、状态文案 | 新枚举值必须在此补齐 |
 | `defaultSettings.ts` | 默认设置 | 新设置项需同时更新类型与设置页 |
 | `quality.ts` | 字幕 QC：时长、重叠、空文本、长句 | 规则阈值集中为常量 |
-| `srt.ts` | SRT 构建与文本下载 | 后续支持 VTT/ASS 时新增同构 builder |
+| `srt.ts` | SRT 构建与浏览器下载 | 后续支持 VTT/ASS 时新增同构 builder |
 
 ## 3. 数据层 `src/data/`
 
@@ -54,13 +54,14 @@ features ─► store ─► domain
 - `downloads` 保存 `model-download-progress` 推送的真实字节进度；没有下载定时器或推算进度。
 - `downloadVariant` / `cancelVariantDownload` / `uninstallVariant` 走 Rust 命令并重新 hydrate；`storage` 区分 `loading / ready / unavailable / error`。
 - `addTestRun` 头插并限制历史长度；没有测量结果的运行不得写入。
-- 后续：测试记录来自 SQLite（`test_runs`，Phase 4）。
+- `hydrate()` 同时读 `list_test_runs`；`clearTestRuns()` 调 `clear_test_runs` 删库里的行，不是只清内存。
 
 ## 5. 服务层 `src/services/`
 
 | 文件 | 职责 | 注意 |
 | --- | --- | --- |
-| `labService.ts` | 实验室引擎占位：只记录已知事实并抛出 `EngineUnavailableError` | 不得生成 `TestRun` 或任何指标 |
+| `labService.ts` | 兼容性体检调 `run_compatibility_test`（真实文件检查）；推理仍是占位，抛 `EngineUnavailableError` | 不得伪造任何推理指标；体检记录标 `inspection` |
+| `exportService.ts` | 桌面弹保存对话框并调 `write_subtitle_file`；浏览器回退下载 | 取消不写文件；不做格式/编码改写（BOM 已在 `buildSrt`） |
 | `systemService.ts` | 调用 `get_hardware_profile` 并映射契约；浏览器内抛 `HardwareProbeUnavailableError`；另导出 WebView 报告的逻辑核心数 | 不得填写型号、内存、GPU 或加速后端；未报告字段保持 `null` |
 | `projectService.ts` | 项目与字幕的 SQLite 命令桥：`list_projects`、`create_project`、`load_project_cues`、`save_project_cues` | 浏览器内抛 `PersistenceUnavailableError`，不假装已保存 |
 | `settingsService.ts` | 设置快照的持久化：桌面走 `load_settings` / `save_settings`，浏览器预览走 `localStorage` | 只保留当前 `AppSettings` 认识的键；空快照返回空对象，不拿默认值冒充已保存（ADR-020） |

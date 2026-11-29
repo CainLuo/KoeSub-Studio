@@ -18,6 +18,13 @@ const statusMeta: Record<TestRunStatus, { label: string; tone: Tone }> = {
   cancelled: { label: "已取消", tone: "neutral" },
 };
 
+/** What produced the row: nothing is labelled as inference unless an engine ran. */
+const provenanceLabels: Record<TestRun["dataSource"], string> = {
+  mock: "示例数据",
+  engine: "真实推理",
+  inspection: "文件体检",
+};
+
 export function HistoryPanel({ runs }: { runs: TestRun[] }) {
   const clearTestRuns = useModelStore((state) => state.clearTestRuns);
   const pushToast = useAppStore((state) => state.pushToast);
@@ -46,9 +53,17 @@ export function HistoryPanel({ runs }: { runs: TestRun[] }) {
               variant="ghost"
               icon={<Trash2 size={11} />}
               disabled={runs.length === 0}
-              onClick={() => {
-                clearTestRuns();
-                pushToast({ tone: "neutral", title: "测试记录已清空", description: "该操作只影响本地历史记录。" });
+              onClick={async () => {
+                try {
+                  await clearTestRuns();
+                  pushToast({ tone: "neutral", title: "测试记录已清空", description: "该操作只影响本地历史记录。" });
+                } catch (error) {
+                  pushToast({
+                    tone: "bad",
+                    title: "清空失败",
+                    description: error instanceof Error ? error.message : String(error),
+                  });
+                }
               }}
             >
               清空
@@ -88,7 +103,7 @@ export function HistoryPanel({ runs }: { runs: TestRun[] }) {
                     <td className="px-3 py-2">
                       <div className="font-medium text-ink">{run.modelName}</div>
                       <div className="text-[9px] text-ink-3">
-                        {run.dataSource === "mock" ? "示例数据" : "真实推理"} · {run.variantId}
+                        {provenanceLabels[run.dataSource]} · {run.variantId}
                       </div>
                     </td>
                     <td className="px-3 py-2 text-ink-2">

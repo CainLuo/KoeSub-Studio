@@ -225,8 +225,12 @@ export interface TestRun {
   transcript: string;
   logs: TestLogLine[];
   errorSummary?: string;
-  /** Mock runs are labelled everywhere so they can never be mistaken for real inference. */
-  dataSource: "mock" | "engine";
+  /**
+   * Provenance, labelled everywhere so it can never be mistaken for something
+   * else: demo data, real inference, or a compatibility check that inspected the
+   * installed files without loading a runtime.
+   */
+  dataSource: "mock" | "engine" | "inspection";
 }
 
 /**

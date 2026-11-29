@@ -44,7 +44,7 @@ ModelLabPage
   → HistoryPanel 默认为空
 ```
 
-`TestRun.metrics` 中不可得的指标保持 `null`；UI 显示 `—`。真实 runner 落地前不会出现任何 `TestRun`。
+`TestRun.metrics` 中不可得的指标保持 `null`；UI 显示 `—`。兼容性体检会写入 `dataSource: "inspection"` 的记录（逐项文件检查 + 缺运行时），推理路径落地前不会出现 `"engine"` 的记录。
 
 ## 4. 原文校对
 

@@ -3,6 +3,7 @@ import type { TestLogLine, TestRun, TestRunStatus } from "@/domain/types";
 import {
   EngineUnavailableError,
   LabCancelledError,
+  LabDesktopRequiredError,
   runLabTest,
   type LabRequest,
 } from "@/services/labService";
@@ -89,6 +90,22 @@ export function useLabRunner(): LabRunnerState {
           setProgress(0);
           setStageLabel("未实现");
           pushToast({ tone: "bad", title: "测试未执行", description: error.message });
+        } else if (error instanceof LabDesktopRequiredError) {
+          // Browser preview: no files, no database. Nothing ran, so nothing is
+          // shown as a result or stored.
+          setStatus("failed");
+          setProgress(0);
+          setStageLabel("需要桌面应用");
+          setLogs((current) => [
+            ...current,
+            {
+              id: `desktop-${Date.now()}`,
+              at: new Date().toISOString(),
+              level: "warn",
+              message: error.message,
+            },
+          ]);
+          pushToast({ tone: "warn", title: "需要桌面应用", description: error.message });
         } else {
           const message = error instanceof Error ? error.message : String(error);
           setStatus("failed");

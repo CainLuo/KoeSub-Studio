@@ -1,5 +1,4 @@
-//! SQLite persistence for projects, cues and the still-unwired settings,
-//! test-run and model-file tables.
+//! SQLite persistence for projects, cues, settings, model files and test runs.
 //!
 //! Connections apply `MIGRATIONS` exactly once and record what they applied in
 //! `schema_migrations`; a newer build therefore adds a step instead of
@@ -9,6 +8,7 @@ pub mod cues;
 pub mod model_files;
 pub mod projects;
 pub mod settings;
+pub mod test_runs;
 
 use std::path::Path;
 use std::sync::Mutex;
@@ -17,17 +17,23 @@ use rusqlite::Connection;
 
 /// Version of the schema this build expects. A database with a newer version
 /// than this is reported, never silently downgraded.
-pub const SCHEMA_VERSION: i32 = 1;
+pub const SCHEMA_VERSION: i32 = 2;
 
 struct Migration {
     version: i32,
     sql: &'static str,
 }
 
-const MIGRATIONS: &[Migration] = &[Migration {
-    version: 1,
-    sql: include_str!("migrations/001_initial.sql"),
-}];
+const MIGRATIONS: &[Migration] = &[
+    Migration {
+        version: 1,
+        sql: include_str!("migrations/001_initial.sql"),
+    },
+    Migration {
+        version: 2,
+        sql: include_str!("migrations/002_test_run_provenance.sql"),
+    },
+];
 
 /// Tauri-managed handle. `Failed` keeps the app usable: project commands then
 /// report the real reason instead of pretending a write succeeded.
@@ -190,7 +196,63 @@ mod tests {
         let mut conn = Connection::open_in_memory().expect("open");
         migrate(&mut conn).expect("first migrate");
         migrate(&mut conn).expect("second migrate");
-        assert_eq!(applied_versions(&conn), vec![SCHEMA_VERSION]);
+        assert_eq!(
+            applied_versions(&conn),
+            MIGRATIONS.iter().map(|step| step.version).collect::<Vec<_>>()
+        );
+    }
+
+    /// The v2 rebuild must carry existing runs over: an upgrade may never drop
+    /// the history a user already has.
+    #[test]
+    fn the_provenance_migration_keeps_existing_runs() {
+        let mut conn = Connection::open_in_memory().expect("open");
+        let first = &MIGRATIONS[0];
+        conn.execute_batch(
+            "CREATE TABLE IF NOT EXISTS schema_migrations (
+                 version    INTEGER PRIMARY KEY,
+                 applied_at TEXT NOT NULL
+             );",
+        )
+        .expect("create migrations table");
+        conn.execute_batch(first.sql).expect("apply v1");
+        conn.execute(
+            "INSERT INTO schema_migrations (version, applied_at) VALUES (?1, '2026-11-28T00:00:00.000Z')",
+            [first.version],
+        )
+        .expect("record v1");
+        conn.execute(
+            "INSERT INTO test_runs
+                 (id, model_id, model_name, variant_id, quantization, backend,
+                  device_label, audio_name, started_at, status, data_source)
+             VALUES ('run-legacy', 'm', 'Model', 'v', 'q4_k_m', 'cpu', 'CPU', '',
+                     '2026-11-28T09:00:00.000Z', 'failed', 'engine')",
+            [],
+        )
+        .expect("insert legacy run");
+
+        migrate(&mut conn).expect("upgrade to v2");
+
+        let (source, status): (String, String) = conn
+            .query_row(
+                "SELECT data_source, status FROM test_runs WHERE id = 'run-legacy'",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .expect("legacy run survives the rebuild");
+        assert_eq!(source, "engine");
+        assert_eq!(status, "failed");
+
+        // And the widened constraint is live.
+        conn.execute(
+            "INSERT INTO test_runs
+                 (id, model_id, model_name, variant_id, quantization, backend,
+                  device_label, audio_name, started_at, status, data_source)
+             VALUES ('run-inspection', 'm', 'Model', 'v', 'q4_k_m', 'cpu', 'CPU', '',
+                     '2026-11-28T10:00:00.000Z', 'failed', 'inspection')",
+            [],
+        )
+        .expect("inspection provenance is accepted after the migration");
     }
 
     #[test]

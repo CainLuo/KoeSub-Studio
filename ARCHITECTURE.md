@@ -51,7 +51,7 @@ features  ──►  store  ──►  domain
 | `src/data/` | 模型目录（元数据，全部 `not_tested`） |
 | `src/fixtures/` | 示例项目/字幕/任务/测试历史，默认不加载（`VITE_DEMO_FIXTURES`） |
 | `src/store/` | 四个 zustand store，见下节 |
-| `src/services/` | `labService`（引擎未实现占位）、`systemService`（`get_hardware_profile`）、`projectService`（项目/字幕 SQLite 命令桥）、`modelService`（模型下载/取消/删除与进度事件）、`dialogService`（原生文件/目录选择）、`mediaService`（路径存在性校验）、`desktopBridge`（Tauri 运行时判定） |
+| `src/services/` | `labService`（兼容性体检 + 推理占位）、`systemService`（`get_hardware_profile`）、`projectService`（项目/字幕 SQLite 命令桥）、`modelService`（模型下载/取消/删除与进度事件）、`dialogService`（原生文件/目录选择）、`mediaService`（路径存在性校验）、`exportService`（保存对话框 + `write_subtitle_file`）、`desktopBridge`（Tauri 运行时判定） |
 | `src/features/` | 页面及其私有子组件 |
 | `src/lib/` | `cn`、时间/字节格式化、JSON/文本下载 |
 | `src-tauri/` | Tauri 配置、Rust 入口、能力声明、图标 |
@@ -81,7 +81,7 @@ features  ──►  store  ──►  domain
 - 启动 `hydrate()`：`list_model_files` → 只把有 `model_files` 行的变体标为 `installed`；数据库不可用时 `storage` 为 `unavailable` / `error` 并显示原因
 - `downloads` 保存后端推送的真实字节进度（`model-download-progress`），前端不做定时器推算
 - `downloadVariant` / `cancelVariantDownload` / `uninstallVariant` 调用 Rust 命令，完成后重新 `hydrate()`；取消保留 `.part`，下次自动续传
-- 测试记录 `testRuns` 默认为空，按时间倒序插入；只有真实引擎的测量结果才允许写入
+- 测试记录 `testRuns` 来自 `list_test_runs`（上限 40 条，最新在前）；每条都带 `dataSource`（`inspection` / `engine` / `mock`），没有测量的条目不会写入；「清空」调 `clear_test_runs` 删库里的行
 
 ### `systemStore`（内存，不持久化）
 
@@ -95,20 +95,23 @@ features  ──►  store  ──►  domain
 ModelLabPage
   └─ useLabRunner.start(request)
        └─ labService.runLabTest(request, callbacks)
-            ├─ onProgress(stage) ──► 进度条 / 阶段标签
-            ├─ onLog(line) ───────► 实时日志（自动滚动）
-            └─ 抛出 EngineUnavailableError（引擎尚未实现）
-                  └─ 不写历史：没有测量结果就不产生 TestRun
+            ├─ onProgress(stage) ─────────► 进度条 / 阶段标签
+            ├─ onLog(line) ──────────────► 实时日志（自动滚动）
+            ├─ 兼容性 → invoke("run_compatibility_test")
+            │    └─ 后端逐项体检并写入 test_runs（dataSource: "inspection"）
+            └─ 推理 → 抛出 EngineUnavailableError（引擎尚未实现，不写记录）
 ```
 
 失败语义：
 
 | 条件 | errorSummary |
 | --- | --- |
-| 当前任何请求（引擎未接入） | `Missing runtime dependency: …`，不保存记录 |
-| 变体未安装（日志说明） | 同上，日志提示可在模型中心下载 |
-| 用户取消 | 抛出 `LabCancelledError`，不保存记录 |
-| Phase 4 起：运行时不在变体支持列表 | `Runtime mismatch: …` |
+| 兼容性体检（当前唯一会落库的路径） | 文件类检查可能全部通过，但总是以 `Missing runtime dependency: …` 结束，状态 `failed`，指标全为 `null` |
+| 变体未安装 | `model_files` 无行 → 「请先下载」，仍然写一条失败记录 |
+| 文件被删 / 大小不符 / 量化不符 | 对应检查项失败，原因写到 `errorSummary` 与日志 |
+| 运行时不在变体支持列表 | `Runtime mismatch: …` |
+| 推理测试 | 立即抛 `EngineUnavailableError`，不写记录 |
+| 用户取消 | 抛出 `LabCancelledError`，不写记录 |
 
 取消通过 `AbortController` 传给 `labService`；当前实现没有定时器，因此不会留下僵尸任务。
 
@@ -121,7 +124,9 @@ EditorPage
   ├─ QualityPanel → analyzeSubtitleQuality(cues)
   └─ ExportModal
        ├─ buildSrt(cues, variant, withBom)
-       └─ downloadTextFile → Blob + <a download>
+       └─ exportService.saveSubtitleFile
+            ├─ 桌面：save() 选位置 → invoke("write_subtitle_file")
+            └─ 浏览器预览：downloadTextFile → Blob + <a download>
 ```
 
 时间码解析 `parseTimecode` 支持 `HH:MM:SS,mmm` 与 `MM:SS.mmm`；非法输入回退到 store 原值，不写入坏数据。
@@ -139,7 +144,7 @@ EditorPage
 
 - `src-tauri/src/lib.rs` 目前只有 `get_build_info`，返回版本、OS、架构、逻辑核数。
 - `src/services/desktopBridge.ts` 用 `isTauri()` 判定运行环境；浏览器预览返回 `null`，**不会伪造桌面能力**。
-- 能力声明 `src-tauri/capabilities/default.json` 仅授予 `core:default`，未开放文件系统或 shell 权限。
+- 能力声明 `src-tauri/capabilities/default.json` 授予 `core:default`、`dialog:allow-open`、`dialog:allow-save`；未开放文件系统或 shell 权限，字幕落盘走自己的 `write_subtitle_file` 命令（ADR-023）。
 - CSP 暂为 `null`（Phase 1 本地资源）。接入模型下载器前需评估网络权限与 CSP。
 
 ## 9. 性能与可维护性约束
