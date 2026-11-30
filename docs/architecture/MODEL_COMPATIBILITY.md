@@ -23,9 +23,9 @@
 | `insufficient_memory` | 内存预算不足 | 红色 |
 | `coming_soon` | Adapter 尚未实现 | 灰色 Coming Soon |
 
-## 3. 当前模型目录（全部未实测）
+## 3. 当前模型目录（兼容性全部未实测）
 
-当前 `src/data/modelCatalog.ts` 中**没有任何实测结论**：每个变体都是 `compatibility: "not_tested"`，`installed: false`，`engineState: "coming_soon"`。
+当前 `src/data/modelCatalog.ts` 中**没有任何兼容性结论**：每个变体都是 `compatibility: "not_tested"`、`installed: false`。只有 Qwen3-4B 的 `engineState` 为 `available`（本机 llama.cpp 的 CPU 推理已接入并实测），其余仍是 `coming_soon`。
 
 | 模型 | 类别 | 架构 | 运行时 | 引擎状态 | 兼容性 |
 | --- | --- | --- | --- | --- | --- |
@@ -34,7 +34,7 @@
 | Qwen3-ASR-0.6B | ASR | Qwen3-Audio | CPU / Metal / Vulkan | coming_soon | `not_tested` |
 | Qwen3-ForcedAligner-0.6B | Aligner | Qwen3 Forced Alignment | CPU / Metal | coming_soon | `not_tested` |
 | Silero VAD | VAD | Silero VAD v5 | ONNX Runtime / CPU | coming_soon | `not_tested` |
-| Qwen3-4B | LLM（本地） | Dense 4B GGUF | llama.cpp / CPU | coming_soon | `not_tested` |
+| Qwen3-4B | LLM（本地） | Dense 4B GGUF | llama.cpp / CPU | available（仅 CPU） | `not_tested` |
 
 来源可信度：
 
@@ -48,22 +48,23 @@
 
 | 条件 | 结果 | 说明 |
 | --- | --- | --- |
-| 兼容性体检（桌面） | 记录为 `failed` | 逐项检查安装记录 / 文件 / GGUF 头部 / 量化 / 内存 / 后端；唯一固定失败是 `Missing runtime dependency`，指标全为 `null`，`dataSource: "inspection"` |
+| 兼容性体检（桌面） | `passed` 或 `failed`，记录 `inspection` | 逐项检查安装记录 / 文件 / GGUF 头部 / 量化 / 内存 / 后端；「推理运行时」按家族与 llama.cpp 安装状态判定（Qwen3 + `llama-server` 在盘上即通过，并注明体检不加载模型）。指标全为 `null` |
 | 兼容性体检（浏览器预览） | `LabDesktopRequiredError` | 读不到模型文件与数据库，不产出记录 |
-| 推理测试 | 失败 | `Missing runtime dependency: … engine adapter 尚未实现`，不写记录 |
+| 推理测试 · Qwen3-4B（桌面） | `passed`，记录 `engine` | 启动 `llama-server` 真实生成，写入实测 `loadMs` / `firstTokenMs` / `totalMs` / `peakMemoryMb` 与译文 |
+| 推理测试 · 其它模型 | 失败，不写记录 | `Missing runtime dependency: 本版本没有 X 的推理适配器`，不产生指标 |
+| 推理测试 · 模型或运行时缺失 | 失败，不写记录 | `Missing model file` / 运行时缺失的原因与安装位置 |
 | 变体未安装 | 体检失败 | 日志与 `errorSummary` 说明先到模型中心下载 |
-| 用户取消 | 取消 | 不生成 `TestRun`，不写历史 |
-| 推理成功路径 | 不存在 | 没有任何引擎可产出指标 |
+| 用户取消 | 取消 | 不生成 `TestRun`，不写历史；正在生成的请求只能靠超时结束 |
 
-体检记录写得进历史，是因为每一项都是真实观察（`model_files` 行、磁盘元数据、GGUF 头部字节、`sysinfo` 内存）；它**不**声称模型能推理，界面按 `dataSource` 显示「文件体检」。推理路径仍不会生成 `TestRun`。
+体检记录写得进历史，是因为每一项都是真实观察（`model_files` 行、磁盘元数据、GGUF 头部字节、`sysinfo` 内存）；它**不**声称模型能推理，界面按 `dataSource` 显示「文件体检」。推理记录只有在引擎确实生成完文本时才写入，界面显示「真实推理」。
 
-Phase 4 接入真实引擎后，以下后缀才会重新生效：
+以下后缀现在的触发条件：
 
 | errorSummary 前缀 | 触发条件 |
 | --- | --- |
 | `Runtime mismatch:` | 运行时不在变体 `runtimes` 中 |
 | `Missing model file:` | 变体未安装 |
-| `Missing runtime dependency:` | `engineState === "coming_soon"` 或运行时缺失 |
+| `Missing runtime dependency:` | 家族没有适配器（ASR / 对齐 / VAD / Whisper），或 llama.cpp 未安装、`llama-server` 丢失 |
 
 ## 5. 平台可用性
 

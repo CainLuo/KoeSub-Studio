@@ -1,6 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { modelCatalog } from "@/data/modelCatalog";
-import type { TestLogLine } from "@/domain/types";
+import type { TestLogLine, TestRun } from "@/domain/types";
 import {
   EngineUnavailableError,
   LabCancelledError,
@@ -10,6 +10,13 @@ import {
   type LabRequest,
 } from "@/services/labService";
 
+const tauri = vi.hoisted(() => ({ available: false, invoke: vi.fn() }));
+
+vi.mock("@tauri-apps/api/core", () => ({
+  isTauri: () => tauri.available,
+  invoke: tauri.invoke,
+}));
+
 function qwenRequest(mode: LabRequest["mode"] = "inference"): LabRequest {
   const model = modelCatalog.find((item) => item.id === "qwen3-4b-gguf");
   const variant = model?.variants[0];
@@ -18,14 +25,54 @@ function qwenRequest(mode: LabRequest["mode"] = "inference"): LabRequest {
     mode,
     model,
     variant,
-    backend: "metal",
+    backend: "cpu",
     deviceLabel: "test device",
     audioName: "",
+    prompt: "おはよう。今日も早いね。",
     referenceText: "",
     language: "ja",
     threads: 4,
     temperature: 0.2,
     directory: "/tmp/koesub-models",
+  };
+}
+
+function engineRun(): TestRun {
+  return {
+    id: "run-engine-1",
+    modelId: "qwen3-4b-gguf",
+    modelName: "Qwen3-4B",
+    variantId: "qwen3-4b-q4km",
+    quantization: "q4_k_m",
+    backend: "cpu",
+    deviceLabel: "CPU · 4 线程",
+    audioName: "",
+    referenceText: "おはよう。今日も早いね。",
+    startedAt: "2026-11-30T03:00:00.000Z",
+    status: "passed",
+    metrics: {
+      loadMs: 2100,
+      firstTokenMs: 240,
+      totalMs: 1400,
+      audioDurationMs: null,
+      realTimeFactor: null,
+      peakMemoryMb: 2950,
+      deviceLabel: "CPU · 4 线程",
+      cer: null,
+      wer: null,
+      missingLineRate: null,
+      duplicateRate: null,
+    },
+    transcript: "早上好。今天也很早呢。",
+    logs: [
+      {
+        id: "engine-1",
+        at: "2026-11-30T03:00:00.000Z",
+        level: "info",
+        message: "模型加载 · 通过：2100 ms 内完成加载并响应 /health",
+      },
+    ],
+    dataSource: "engine",
   };
 }
 
@@ -43,17 +90,21 @@ function callbacks() {
   };
 }
 
-describe("runLabTest without an engine", () => {
-  it("throws Missing runtime dependency and produces no run or metrics", async () => {
+describe("runLabTest inference", () => {
+  beforeEach(() => {
+    tauri.available = false;
+    tauri.invoke.mockReset();
+  });
+
+  it("asks for the desktop app instead of generating in the browser", async () => {
     const { progress, logs, callbacks: sink } = callbacks();
 
     await expect(runLabTest(qwenRequest("inference"), sink)).rejects.toBeInstanceOf(
-      EngineUnavailableError,
+      LabDesktopRequiredError,
     );
 
-    expect(logs.some((line) => line.message.includes("Missing runtime dependency"))).toBe(true);
-    // Nothing ran, so progress must stop at the check that produced the error.
-    expect(progress).toEqual([10]);
+    expect(progress).toEqual([10, 30]);
+    expect(logs.some((line) => line.message.includes("Missing runtime dependency"))).toBe(false);
   });
 
   it("reports a cancel when the caller aborted before the run started", async () => {
@@ -70,6 +121,56 @@ describe("runLabTest without an engine", () => {
     ).rejects.toBeInstanceOf(LabCancelledError);
 
     expect(logs.some((line) => line.level === "error")).toBe(false);
+  });
+});
+
+describe("the local llama.cpp path", () => {
+  beforeEach(() => {
+    tauri.available = true;
+    tauri.invoke.mockReset();
+  });
+
+  it("sends the prompt to the backend and replays the measured log", async () => {
+    const run = engineRun();
+    tauri.invoke.mockResolvedValue(run);
+    const { progress, logs, callbacks: sink } = callbacks();
+
+    const result = await runLabTest(qwenRequest("inference"), sink);
+
+    expect(tauri.invoke).toHaveBeenCalledWith(
+      "run_inference_test",
+      expect.objectContaining({
+        request: expect.objectContaining({
+          prompt: "おはよう。今日も早いね。",
+          contextLength: 16384,
+          timeoutSeconds: 120,
+          fileName: "Qwen3-4B-Q4_K_M.gguf",
+        }),
+      }),
+    );
+    expect(result).toBe(run);
+    expect(result.dataSource).toBe("engine");
+    expect(progress.at(-1)).toBe(100);
+    expect(logs.some((line) => line.message.includes("模型加载"))).toBe(true);
+  });
+
+  it("still refuses a family whose adapter does not exist, without calling the backend", async () => {
+    const model = modelCatalog.find((item) => item.id === "kotoba-whisper-v2.2");
+    const variant = model?.variants.find((item) => item.id === "kotoba-q5_1");
+    if (!model || !variant) throw new Error("the catalogue lost its kotoba row");
+
+    await expect(
+      runLabTest(
+        { ...qwenRequest("inference"), model, variant },
+        {
+          signal: new AbortController().signal,
+          onProgress: () => {},
+          onLog: () => {},
+        },
+      ),
+    ).rejects.toBeInstanceOf(EngineUnavailableError);
+
+    expect(tauri.invoke).not.toHaveBeenCalled();
   });
 });
 
@@ -97,6 +198,11 @@ describe("the missing-model log line", () => {
 });
 
 describe("the compatibility check outside the desktop shell", () => {
+  beforeEach(() => {
+    tauri.available = false;
+    tauri.invoke.mockReset();
+  });
+
   it("asks for the desktop app instead of pretending to inspect files", async () => {
     const { progress, callbacks: sink } = callbacks();
 

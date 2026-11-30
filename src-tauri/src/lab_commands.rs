@@ -1,19 +1,18 @@
 //! Model Test Lab backend.
 //!
-//! The compatibility test inspects what is actually installed: the `model_files`
-//! record, the file on disk, its GGUF header, the quantization it declares and
-//! the runtime the variant was published for. No engine adapter ships with this
-//! build, so the run still ends with `Missing runtime dependency` — but every
-//! check above that line is a real measurement, and the result is stored in
-//! `test_runs` with `dataSource: "inspection"`. The engine line names the
-//! concrete blocker for the model family: a Whisper model cannot be loaded by
-//! llama.cpp at all, while a GGUF text model is waiting on the adapter (and,
-//! when the install record says so, on the runtime download as well). Nothing
-//! here is labelled as inference, and no metric is invented.
+//! Two real operations live here. The compatibility test inspects what is
+//! actually installed — the `model_files` record, the file on disk, its GGUF
+//! header, the quantization it declares and the runtime the variant was
+//! published for — and stores the result with `dataSource: "inspection"`; it
+//! never loads a model. The inference test does load one: for a GGUF text model
+//! it starts the installed `llama-server`, streams one real completion and
+//! stores the measured load/first-token/total time and peak memory with
+//! `dataSource: "engine"`. A record is written only when the engine really ran;
+//! a missing model or runtime is an error the UI shows, not a stored run.
 
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde::Deserialize;
 use tauri::{AppHandle, State};
@@ -22,6 +21,7 @@ use crate::db::model_files::InstalledModelFile;
 use crate::db::runtimes::InstalledRuntime;
 use crate::db::{model_files, runtimes as runtime_rows, test_runs, DatabaseState};
 use crate::gguf;
+use crate::llama;
 use crate::model_commands::readable;
 
 const HISTORY_LIMIT: usize = 40;
@@ -49,6 +49,29 @@ pub struct CompatibilityRequest {
     /// The user's model directory; may start with `~`.
     pub directory: String,
     pub device_label: String,
+}
+
+/// One inference attempt against the installed runtime. The prompt is the
+/// Japanese line to translate; the backend wraps it in the same instruction
+/// every time so two runs are comparable.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InferenceRequest {
+    pub model_id: String,
+    pub model_name: String,
+    pub variant_id: String,
+    pub family: String,
+    pub quantization: String,
+    pub backend: String,
+    pub file_name: String,
+    pub directory: String,
+    pub device_label: String,
+    pub threads: u32,
+    pub temperature: f32,
+    pub context_length: u32,
+    pub prompt: String,
+    pub language: String,
+    pub timeout_seconds: u64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -130,26 +153,56 @@ fn llama_server_binary() -> &'static str {
     }
 }
 
-/// The engine line is the run's real blocker, so it names the specific one
-/// instead of repeating "no adapter" for every family.
-fn engine_detail(request: &CompatibilityRequest, runtime: Option<&InstalledRuntime>) -> String {
+/// The engine line reports what this build can actually do for the family. A
+/// GGUF text model has a CPU adapter now, so an installed runtime passes; the
+/// compatibility test still reads only files, and the detail says so instead of
+/// implying that a model was loaded.
+fn engine_check(request: &CompatibilityRequest, runtime: Option<&InstalledRuntime>) -> Check {
     match engine_plan(&request.family) {
         EnginePlan::LlamaCpp => match runtime {
-            Some(row) if Path::new(&row.path).join(llama_server_binary()).is_file() => format!(
-                "Missing runtime dependency: llama.cpp {} 已安装，但本版本还没有把 GGUF 交给它的推理适配器；模型文件没有被加载，也没有产生任何推理指标。",
-                row.version
+            Some(row) if Path::new(&row.path).join(llama_server_binary()).is_file() => Check::new(
+                "engine",
+                "推理运行时",
+                CheckStatus::Pass,
+                format!(
+                    "llama.cpp {} 已安装，{} 在磁盘上；本版本提供 CPU 推理适配器，推理测试会真实加载模型（兼容性体检只读取文件，不产生推理指标）",
+                    row.version,
+                    llama_server_binary()
+                ),
             ),
-            Some(row) => format!(
-                "Missing runtime dependency: 安装记录里有 llama.cpp {}，但 {} 不在磁盘上，需要重新安装；本版本也还没有推理适配器。模型文件没有被加载，也没有产生任何推理指标。",
-                row.version,
-                llama_server_binary()
+            Some(row) => Check::new(
+                "engine",
+                "推理运行时",
+                CheckStatus::Fail,
+                format!(
+                    "Missing runtime dependency: 安装记录里有 llama.cpp {}，但 {} 不在磁盘上，推理测试无法启动，需要重新安装。",
+                    row.version,
+                    llama_server_binary()
+                ),
             ),
-            None => "Missing runtime dependency: 本版本还没有把 GGUF 交给 llama.cpp 的推理适配器，设置 → 基础运行环境里也没有 llama.cpp 的安装记录；模型文件没有被加载，也没有产生任何推理指标。".to_string(),
+            None => Check::new(
+                "engine",
+                "推理运行时",
+                CheckStatus::Fail,
+                "Missing runtime dependency: 设置 → 基础运行环境里没有 llama.cpp 的安装记录，推理测试无法启动；请先安装 llama.cpp。"
+                    .to_string(),
+            ),
         },
-        EnginePlan::WhisperCpp => "Missing runtime dependency: Whisper 模型需要 whisper.cpp，本版本既没有它的运行时（基础运行环境只发布 llama.cpp 与 FFmpeg），也没有推理适配器；llama.cpp 不能加载 Whisper 模型，所以模型文件没有被加载，也没有产生任何推理指标。".to_string(),
-        EnginePlan::None => format!(
-            "Missing runtime dependency: 本版本没有 {} 的推理运行时适配器，模型未被加载，也没有产生任何推理指标。",
-            request.backend.to_uppercase()
+        EnginePlan::WhisperCpp => Check::new(
+            "engine",
+            "推理运行时",
+            CheckStatus::Fail,
+            "Missing runtime dependency: Whisper 模型需要 whisper.cpp，本版本既没有它的运行时（基础运行环境只发布 llama.cpp 与 FFmpeg），也没有推理适配器；llama.cpp 不能加载 Whisper 模型，所以模型文件没有被加载，也没有产生任何推理指标。"
+                .to_string(),
+        ),
+        EnginePlan::None => Check::new(
+            "engine",
+            "推理运行时",
+            CheckStatus::Fail,
+            format!(
+                "Missing runtime dependency: 本版本没有 {} 的推理运行时适配器，模型未被加载，也没有产生任何推理指标。",
+                request.backend.to_uppercase()
+            ),
         ),
     }
 }
@@ -421,15 +474,9 @@ fn run_checks(
         ));
     }
 
-    // No engine adapter is bundled, so this is the honest blocker: the files were
-    // checked, but nothing was loaded and nothing was inferred. The detail names
-    // the blocker for this family rather than a generic message.
-    checks.push(Check::new(
-        "engine",
-        "推理运行时",
-        CheckStatus::Fail,
-        engine_detail(request, engine_runtime),
-    ));
+    // What the installed runtime can do for this family, and what still blocks
+    // it. The compatibility check itself never loads a model.
+    checks.push(engine_check(request, engine_runtime));
 
     checks
 }
@@ -555,6 +602,218 @@ pub fn run_compatibility_test<R: tauri::Runtime>(
         status = %record.status,
         checks = checks.len(),
         "compatibility test stored"
+    );
+    Ok(record)
+}
+
+/// The instruction is fixed here, not in the UI, so two runs of the same line
+/// ask the model the same thing and their timings stay comparable.
+fn translation_prompt(language: &str, source: &str) -> String {
+    format!(
+        "你是专业的日语影视字幕译者。把下面的{language}台词翻译成简体中文。只输出译文，不要解释，不要加引号，不要保留原文。\n\n{source}"
+    )
+}
+
+fn engine_metrics(generation: &llama::Generation, device_label: &str) -> serde_json::Value {
+    serde_json::json!({
+        "loadMs": generation.load_ms,
+        "firstTokenMs": generation.first_token_ms,
+        "totalMs": generation.total_ms,
+        "audioDurationMs": null,
+        "realTimeFactor": null,
+        "peakMemoryMb": generation.peak_memory_mb,
+        "deviceLabel": device_label,
+        "cer": null,
+        "wer": null,
+        "missingLineRate": null,
+        "duplicateRate": null,
+    })
+}
+
+fn engine_logs(
+    generation: &llama::Generation,
+    runtime_version: &str,
+    started_at: &str,
+    threads: u32,
+    context_length: u32,
+) -> serde_json::Value {
+    let mut lines = vec![
+        format!(
+            "推理运行时 · 通过：llama.cpp {runtime_version} 启动，CPU · {threads} 线程，上下文 {context_length}"
+        ),
+        format!(
+            "模型加载 · 通过：{} ms 内完成加载并响应 /health",
+            generation.load_ms
+        ),
+        format!(
+            "首次输出 · 通过：首个 token 用时 {} ms",
+            generation.first_token_ms
+        ),
+        format!(
+            "生成完成 · 通过：{} ms，峰值内存 {} MB",
+            generation.total_ms, generation.peak_memory_mb
+        ),
+    ];
+    if let Some(tokens) = generation.completion_tokens {
+        lines.push(format!("输出统计 · 信息：{tokens} 个 completion token"));
+    }
+    if generation.thinking_removed {
+        lines.push(
+            "提示 · 注意：模型输出了 think 推理块，已从译文里移除（请求要求关闭思考）".to_string(),
+        );
+    }
+    serde_json::Value::Array(
+        lines
+            .into_iter()
+            .enumerate()
+            .map(|(index, message)| {
+                serde_json::json!({
+                    "id": format!("engine-{index}"),
+                    "at": started_at,
+                    "level": "info",
+                    "message": message,
+                })
+            })
+            .collect(),
+    )
+}
+
+/// Loads the installed GGUF through the installed llama-server and stores the
+/// measured result. Every precondition is checked against the database and the
+/// disk first: a request that cannot run returns its reason and writes no run,
+/// so no record can claim inference that did not happen.
+#[tauri::command]
+pub async fn run_inference_test<R: tauri::Runtime>(
+    app: AppHandle<R>,
+    state: State<'_, DatabaseState>,
+    request: InferenceRequest,
+) -> Result<test_runs::TestRunRecord, String> {
+    let directory = crate::model_commands::resolve_directory(&app, &request.directory)?;
+    if engine_plan(&request.family) != EnginePlan::LlamaCpp {
+        return Err(format!(
+            "Missing runtime dependency: 本版本没有 {} 的推理适配器；可以在模型实验室里运行兼容性体检，但不会产生推理指标。",
+            request.family
+        ));
+    }
+    if !request.backend.eq_ignore_ascii_case("cpu") {
+        return Err(format!(
+            "Runtime mismatch: 本版本只接入了 CPU 推理适配器，本次请求 {}。请改用 CPU。",
+            request.backend.to_uppercase()
+        ));
+    }
+    let source = request.prompt.trim();
+    if source.is_empty() {
+        return Err("推理测试需要待翻译的文本，本次没有发送任何请求。".to_string());
+    }
+
+    let (installed, runtime, started_at) = state.inner().with(|database| {
+        database
+            .with_connection(|conn| {
+                let installed = model_files::list_for_variant(
+                    conn,
+                    &request.model_id,
+                    &request.variant_id,
+                )?;
+                let runtime = runtime_rows::find(conn, "llama-cpp")?;
+                let started_at = test_runs::now(conn)?;
+                Ok((installed, runtime, started_at))
+            })
+            .map_err(|error| format!("读取模型文件记录失败：{error}"))
+    })?;
+
+    let file = installed
+        .iter()
+        .find(|file| file.file_name == request.file_name)
+        .ok_or_else(|| {
+            format!(
+                "Missing model file: model_files 中没有 {} 的记录，这个变体没有安装完成。请先在模型中心下载。",
+                request.file_name
+            )
+        })?;
+    let file_name = file.file_name.clone();
+    let expected_bytes = file.size_bytes;
+    let model_path = directory.join(&file_name);
+    let metadata = std::fs::metadata(&model_path).map_err(|error| {
+        format!("Missing model file: 磁盘上找不到 {file_name}（{error}）。请重新下载。")
+    })?;
+    if metadata.len() as i64 != expected_bytes {
+        return Err(format!(
+            "模型文件大小与安装记录不一致：{file_name} 记录 {expected_bytes} 字节，磁盘上 {} 字节。请重新下载并校验。",
+            metadata.len()
+        ));
+    }
+
+    let runtime = runtime.ok_or_else(|| {
+        "Missing runtime dependency: 设置 → 基础运行环境里没有 llama.cpp 的安装记录，推理测试无法启动；请先安装 llama.cpp。"
+            .to_string()
+    })?;
+    let server_binary = Path::new(&runtime.path).join(llama_server_binary());
+    if !server_binary.is_file() {
+        return Err(format!(
+            "Missing runtime dependency: 安装记录里有 llama.cpp {}，但 {} 不在磁盘上，需要重新安装。",
+            runtime.version,
+            llama_server_binary()
+        ));
+    }
+
+    let prompt = translation_prompt(&request.language, source);
+    let threads = request.threads.clamp(1, 64);
+    let context_length = request.context_length.clamp(512, 131_072);
+    let temperature = request.temperature.clamp(0.0, 2.0);
+    let timeout = Duration::from_secs(request.timeout_seconds.clamp(10, 600));
+    let generation = tauri::async_runtime::spawn_blocking(move || {
+        llama::generate(&llama::GenerationRequest {
+            server: &server_binary,
+            model: &model_path,
+            prompt: &prompt,
+            threads,
+            context_length,
+            temperature,
+            max_tokens: 256,
+            timeout,
+        })
+    })
+    .await
+    .map_err(|error| format!("推理任务没有启动：{error}"))??;
+
+    let device_label = request.device_label.clone();
+    let record = test_runs::TestRunRecord {
+        id: run_id(),
+        model_id: request.model_id.clone(),
+        model_name: request.model_name.clone(),
+        variant_id: request.variant_id.clone(),
+        quantization: request.quantization.clone(),
+        backend: "cpu".to_string(),
+        device_label: device_label.clone(),
+        audio_name: String::new(),
+        reference_text: Some(source.to_string()),
+        started_at: started_at.clone(),
+        status: "passed".to_string(),
+        metrics: engine_metrics(&generation, &device_label),
+        transcript: generation.text.clone(),
+        logs: engine_logs(
+            &generation,
+            &runtime.version,
+            &started_at,
+            threads,
+            context_length,
+        ),
+        error_summary: None,
+        data_source: "engine".to_string(),
+    };
+
+    state.inner().with(|database| {
+        database
+            .with_connection(|conn| test_runs::insert(conn, &record))
+            .map_err(|error| format!("测试结果写入本地数据库失败：{error}"))
+    })?;
+
+    tracing::info!(
+        model_id = %request.model_id,
+        variant_id = %request.variant_id,
+        load_ms = generation.load_ms,
+        total_ms = generation.total_ms,
+        "local inference stored"
     );
     Ok(record)
 }
@@ -884,10 +1143,11 @@ mod tests {
         std::fs::remove_dir_all(&dir).ok();
     }
 
-    /// The engine line reads the real install record: an installed llama.cpp is
-    /// reported as installed, so the remaining blocker is the adapter.
+    /// With both the model and the runtime installed, every check passes. The
+    /// engine line still says no model was loaded: the compatibility test reads
+    /// files, and inference has its own command.
     #[test]
-    fn an_installed_llama_cpp_is_reported_as_installed_not_missing() {
+    fn an_installed_model_and_runtime_pass_the_compatibility_check() {
         let dir = temp_dir("lab-engine-installed");
         let runtime_root = temp_dir("lab-engine-runtime");
         let app = crate::mock_app!();
@@ -918,13 +1178,166 @@ mod tests {
         )
         .expect("compatibility run");
 
+        assert_eq!(run.status, "passed", "{:?}", summary(&run));
+        assert_eq!(run.data_source, "inspection");
         assert!(
-            summary(&run).contains("llama.cpp b12843 已安装"),
-            "an installed runtime must not be reported as missing: {}",
-            summary(&run)
+            run.metrics["loadMs"].is_null(),
+            "a file check must not invent a load time"
+        );
+        let messages = log_messages(&run);
+        assert!(
+            messages.iter().any(|line| line.contains("llama.cpp b12843 已安装")),
+            "an installed runtime must not be reported as missing: {messages:?}"
+        );
+        assert!(
+            messages.iter().any(|line| line.contains("不产生推理指标")),
+            "the check must not imply that a model was loaded: {messages:?}"
         );
         std::fs::remove_dir_all(&dir).ok();
         std::fs::remove_dir_all(&runtime_root).ok();
+    }
+
+    fn inference_request(dir: &Path) -> InferenceRequest {
+        InferenceRequest {
+            model_id: "qwen3-4b-gguf".to_string(),
+            model_name: "Qwen3-4B".to_string(),
+            variant_id: "qwen3-4b-q4km".to_string(),
+            family: "Qwen3".to_string(),
+            quantization: "q4_k_m".to_string(),
+            backend: "cpu".to_string(),
+            file_name: "Qwen3-4B-Q4_K_M.gguf".to_string(),
+            directory: dir.to_string_lossy().into_owned(),
+            device_label: "CPU · 8 线程".to_string(),
+            threads: 8,
+            temperature: 0.3,
+            context_length: 4096,
+            prompt: "おはよう。今日も早いね。".to_string(),
+            language: "日语".to_string(),
+            timeout_seconds: 120,
+        }
+    }
+
+    fn run_inference<R: tauri::Runtime>(
+        app: &tauri::App<R>,
+        request: InferenceRequest,
+    ) -> Result<test_runs::TestRunRecord, String> {
+        tauri::async_runtime::block_on(run_inference_test(
+            app.handle().clone(),
+            app.state::<DatabaseState>(),
+            request,
+        ))
+    }
+
+    /// An inference that cannot start must not leave a record that looks like a
+    /// real generation.
+    #[test]
+    fn inference_without_an_installed_model_is_refused_and_stores_nothing() {
+        let dir = temp_dir("lab-infer-no-model");
+        let app = crate::mock_app!();
+
+        let error = run_inference(&app, inference_request(&dir)).expect_err("no file, no run");
+
+        assert!(error.contains("Missing model file"), "{error}");
+        assert!(stored_runs(&app).is_empty(), "a refused run must not be stored");
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn inference_without_llama_cpp_names_the_runtime_and_stores_nothing() {
+        let dir = temp_dir("lab-infer-no-runtime");
+        let app = crate::mock_app!();
+        let size = write_gguf(&dir, "Qwen3-4B-Q4_K_M.gguf", 15);
+        record_install(&app, "Qwen3-4B-Q4_K_M.gguf", size);
+
+        let error = run_inference(&app, inference_request(&dir)).expect_err("no runtime, no run");
+
+        assert!(error.contains("没有 llama.cpp 的安装记录"), "{error}");
+        assert!(
+            error.contains("基础运行环境"),
+            "the next step must name where to install it: {error}"
+        );
+        assert!(stored_runs(&app).is_empty());
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn inference_for_a_family_without_an_adapter_is_refused() {
+        let dir = temp_dir("lab-infer-whisper");
+        let app = crate::mock_app!();
+        let mut request = inference_request(&dir);
+        request.family = "Whisper".to_string();
+
+        let error = run_inference(&app, request).expect_err("no adapter, no run");
+
+        assert!(error.contains("推理适配器"), "{error}");
+        assert!(error.contains("兼容性体检"), "{error}");
+        assert!(stored_runs(&app).is_empty());
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn inference_on_a_backend_without_an_adapter_is_a_runtime_mismatch() {
+        let dir = temp_dir("lab-infer-metal");
+        let app = crate::mock_app!();
+        let mut request = inference_request(&dir);
+        request.backend = "metal".to_string();
+
+        let error = run_inference(&app, request).expect_err("cpu adapter only");
+
+        assert!(error.contains("Runtime mismatch"), "{error}");
+        assert!(error.contains("CPU"), "{error}");
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    /// The real slice: the downloaded Qwen3-4B GGUF goes through the installed
+    /// llama.cpp and the stored run carries measured numbers. Both directories
+    /// come from the environment because they are machine state, not fixtures.
+    #[test]
+    #[ignore = "requires the real 2.33 GiB GGUF and an installed llama.cpp"]
+    fn network_generates_a_translation_with_the_real_qwen3_4b() {
+        let model_dir = std::path::PathBuf::from(
+            std::env::var("KOESUB_TEST_MODEL_DIR").expect("KOESUB_TEST_MODEL_DIR"),
+        );
+        let llama_dir = std::path::PathBuf::from(
+            std::env::var("KOESUB_TEST_LLAMA_DIR").expect("KOESUB_TEST_LLAMA_DIR"),
+        );
+        let size = std::fs::metadata(model_dir.join("Qwen3-4B-Q4_K_M.gguf"))
+            .expect("the full GGUF is downloaded")
+            .len() as i64;
+        assert_eq!(size, 2_497_280_256, "the file must be the verified object");
+
+        let app = crate::mock_app!();
+        record_install(&app, "Qwen3-4B-Q4_K_M.gguf", size);
+        let row = InstalledRuntime {
+            id: "llama-cpp".into(),
+            version: "b12843".into(),
+            path: llama_dir.to_string_lossy().into_owned(),
+            bytes: 0,
+            sha256: "a".repeat(64),
+            source_url: "https://example.invalid".into(),
+            installed_at: String::new(),
+        };
+        match app.state::<DatabaseState>().inner() {
+            DatabaseState::Ready(database) => database
+                .with_connection(|conn| runtime_rows::upsert(conn, &row))
+                .expect("record runtime"),
+            DatabaseState::Failed(reason) => panic!("database unavailable: {reason}"),
+        }
+
+        // The test reads the model from its real directory, not the mock app's.
+        let mut request = inference_request(&model_dir);
+        request.directory = model_dir.to_string_lossy().into_owned();
+        let run = run_inference(&app, request).expect("real inference");
+
+        println!("transcript: {}", run.transcript);
+        println!("metrics: {}", run.metrics);
+        assert_eq!(run.data_source, "engine");
+        assert_eq!(run.status, "passed");
+        assert!(!run.transcript.trim().is_empty());
+        assert!(run.metrics["loadMs"].as_u64().unwrap_or(0) > 0);
+        assert!(run.metrics["firstTokenMs"].as_u64().unwrap_or(0) > 0);
+        assert!(run.metrics["peakMemoryMb"].as_u64().unwrap_or(0) > 0);
+        assert_eq!(stored_runs(&app).len(), 1);
     }
 
     #[test]

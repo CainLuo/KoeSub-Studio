@@ -116,10 +116,10 @@ export function useLabRunner(): LabRunnerState {
               id: `error-${Date.now()}`,
               at: new Date().toISOString(),
               level: "error",
-              message: `未预期的测试错误：${message}`,
+              message: `测试未执行：${message}`,
             },
           ]);
-          pushToast({ tone: "bad", title: "测试异常终止", description: message });
+          pushToast({ tone: "bad", title: "测试未执行", description: message });
         }
       } finally {
         runningRef.current = false;

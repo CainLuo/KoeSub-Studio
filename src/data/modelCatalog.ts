@@ -252,7 +252,8 @@ export const modelCatalog: ModelRecord[] = [
     license: "Apache-2.0",
     sourceUrl: "https://huggingface.co/Qwen/Qwen3-4B-GGUF",
     defaultVariantId: "qwen3-4b-q4km",
-    engineState: "coming_soon",
+    // The only family this build can load: the CPU llama.cpp adapter.
+    engineState: "available",
     variants: [
       variant({
         id: "qwen3-4b-q4km",
@@ -266,7 +267,7 @@ export const modelCatalog: ModelRecord[] = [
         runtimes: ["cpu", "metal", "vulkan"],
         compatibility: "not_tested",
         compatibilityNote:
-          "权重来源与大小已核对；llama.cpp 运行时尚未接入，未做真实推理或速度验证。",
+          "权重来源与大小已核对；已接入本机 llama.cpp CPU 推理适配器，速度与内存以模型实验室的实测记录为准。",
       }),
     ],
   },

@@ -77,8 +77,8 @@ export function DashboardPage() {
       <div className="flex items-start gap-2.5 rounded-[10px] border border-warn/20 bg-warn/[0.045] px-3.5 py-2.5">
         <FlaskConical size={14} className="mt-px shrink-0 text-warn" />
         <p className="flex-1 text-[11px] leading-relaxed text-ink-2">
-          <span className="font-medium text-warn">引擎未接入。</span>{" "}
-          项目、任务与测试记录从真实空状态开始；设备检测、模型下载与实验室推理尚未实现，界面会标明 NOT_IMPLEMENTED。
+          <span className="font-medium text-warn">部分引擎未接入。</span>{" "}
+          设备检测、模型下载与兼容性体检已接入真实数据；Qwen3-4B 可在实验室用本机 llama.cpp 真实生成译文，ASR、对齐与 VAD 引擎仍显示 NOT_IMPLEMENTED。
         </p>
         <button
           onClick={() => navigate("/lab")}

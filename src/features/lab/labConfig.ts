@@ -10,6 +10,8 @@ export interface LabConfigState {
   backend: RuntimeBackend;
   device: "auto" | DeviceKind;
   audioName: string;
+  /** Japanese line for a local text model; unused by ASR models. */
+  prompt: string;
   referenceText: string;
   language: string;
   threads: number;
@@ -34,7 +36,7 @@ export const platformRuntimeAvailability: Record<RuntimeBackend, { available: bo
   directml: { available: false, note: "推理运行时未接入" },
 };
 
-export const testableCategories = ["asr", "aligner", "vad"] as const;
+export const testableCategories = ["asr", "aligner", "vad", "llm"] as const;
 
 export function getLabModels(models: ModelRecord[]): ModelRecord[] {
   return models.filter((model) => (testableCategories as readonly string[]).includes(model.category));
@@ -72,6 +74,7 @@ export function createDefaultLabConfig(models: ModelRecord[], preferredModelId?:
       backend: "cpu",
       device: "auto",
       audioName: "",
+      prompt: "",
       referenceText: "",
       language: "日语",
       threads: defaultThreadCount(),
@@ -86,6 +89,7 @@ export function createDefaultLabConfig(models: ModelRecord[], preferredModelId?:
     backend: pickDefaultBackend(variant),
     device: "auto",
     audioName: "",
+    prompt: "",
     referenceText: "",
     language: "日语",
     threads: defaultThreadCount(),

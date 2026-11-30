@@ -106,8 +106,20 @@ export function LabResultPanel({
           description={run ? `${run.modelName} · ${run.variantId}` : "尚未执行测试"}
           actions={
             <div className="flex items-center gap-1.5">
-              <Badge tone={run?.dataSource === "inspection" ? "info" : "neutral"}>
-                {run?.dataSource === "inspection" ? "文件体检" : "NOT_IMPLEMENTED"}
+              <Badge
+                tone={
+                  run?.dataSource === "engine"
+                    ? "good"
+                    : run?.dataSource === "inspection"
+                      ? "info"
+                      : "neutral"
+                }
+              >
+                {run?.dataSource === "engine"
+                  ? "真实推理"
+                  : run?.dataSource === "inspection"
+                    ? "文件体检"
+                    : "NOT_IMPLEMENTED"}
               </Badge>
               <Badge tone={meta.tone} dot>{meta.label}</Badge>
             </div>
@@ -198,8 +210,18 @@ export function LabResultPanel({
       <Panel>
         <PanelHeader
           icon={<ScrollText size={14} />}
-          title={run?.modelName.includes("VAD") ? "检测结果" : "日语识别结果"}
-          description="体检记录不含识别文本；引擎未接入时也不会产生"
+          title={
+            run?.modelName.includes("VAD")
+              ? "检测结果"
+              : run?.dataSource === "engine"
+                ? "生成译文"
+                : "日语识别结果"
+          }
+          description={
+            run?.dataSource === "engine"
+              ? "由本机 llama.cpp 真实生成；未做参考文本评分"
+              : "体检记录不含识别文本；引擎未接入时也不会产生"
+          }
         />
         <div className="px-4 pb-4">
           {run?.errorSummary ? (

@@ -22,6 +22,8 @@ export function ModelLabPage() {
   const models = useModelStore((state) => state.models);
   const testRuns = useModelStore((state) => state.testRuns);
   const modelDirectory = useAppStore((state) => state.settings.modelDirectory);
+  const llmContextLength = useAppStore((state) => state.settings.llmContextLength);
+  const llmTimeoutSeconds = useAppStore((state) => state.settings.llmTimeoutSeconds);
   const pushToast = useAppStore((state) => state.pushToast);
   const [searchParams] = useSearchParams();
   const [tab, setTab] = useState<LabTab>("single");
@@ -51,10 +53,13 @@ export function ModelLabPage() {
       backend: config.backend,
       deviceLabel: describeDevice(config),
       audioName: config.audioName.trim(),
+      prompt: config.prompt.trim(),
       referenceText: config.referenceText.trim(),
       language: config.language,
       threads: config.threads,
       temperature: config.temperature,
+      contextLength: llmContextLength,
+      timeoutSeconds: llmTimeoutSeconds,
       directory: modelDirectory,
     });
   };
@@ -76,11 +81,12 @@ export function ModelLabPage() {
       <div className="flex items-center gap-2.5 rounded-[10px] border border-warn/20 bg-warn/[0.045] px-3.5 py-2.5">
         <FlaskConical size={14} className="shrink-0 text-warn" />
         <p className="flex-1 text-[11px] leading-relaxed text-ink-2">
-          <span className="font-medium text-warn">推理引擎未接入：</span>
-          兼容性测试会真实检查安装记录、磁盘文件、GGUF 头部与量化声明，并把结果写入测试记录；
-          但不会有任何推理指标，运行仍以
+          <span className="font-medium text-warn">部分模型可用：</span>
+          Qwen3-4B 已接入本机 llama.cpp 的 CPU 推理，推理测试会真实加载模型并记录测得的耗时与内存；
+          其余模型的推理适配器尚未实现，兼容性测试只检查安装记录、磁盘文件、GGUF 头部与量化声明，
+          运行以
           <span className="mx-1 rounded bg-warn/10 px-1 font-mono text-[9.5px] text-warn">Missing runtime dependency</span>
-          结束。推理测试将在后续阶段接入。
+          结束。
         </p>
         <Info size={13} className="hidden shrink-0 text-ink-3 sm:block" />
       </div>

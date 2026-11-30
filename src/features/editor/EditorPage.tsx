@@ -374,8 +374,9 @@ export function EditorPage() {
                     onClick={() =>
                       pushToast({
                         tone: "info",
-                        title: "本地翻译引擎未接入",
-                        description: "Phase 9 将使用本机 Qwen3-4B 生成译文，不连接远程 API。",
+                        title: "字幕流水线翻译未接入",
+                        description:
+                          "模型实验室已能用本机 Qwen3-4B 真实生成单句译文；把译文写回字幕流水线属于 Phase 9，尚未实现。",
                       })
                     }
                   >

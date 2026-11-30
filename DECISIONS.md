@@ -162,6 +162,20 @@
 - **影响**：`AppSettings` 增加一个字段（设置是 JSON 快照，无迁移）；`install_runtime` 多一个参数；`modelStore.downloadVariant` 在发请求前重写 URL。`sha256` 未核对的变体仍然禁用，镜像不改变这一点。
 - **替代方案（未采用）**：自动探测或失败后自动切换（镜像失败会变成静默重试，用户不知道自己在用第三方代理）；把镜像域名做成可编辑设置（等于让用户把任意 URL 塞进下载链路）；只换模型不换运行时（运行时同样在 GitHub，卡住的原因一样）。
 
+## ADR-027：推理走本机 `llama-server` 子进程 + loopback HTTP，只接 CPU
+
+- **背景**：ADR-024 让应用自己安装 llama.cpp，但实验室仍只会体检文件（ADR-022）。要在不链接 C 库、不引入新依赖的前提下拿到真实推理输出与真实耗时。
+- **决策**：
+  1. 不链接 `llama` C API，也不引入 `llama-cpp` crate：启动目录里的 `llama-server`，用已有 `ureq` 发 loopback HTTP。运行时升级只换二进制，不动编译产物。
+  2. 端口由应用绑定 `127.0.0.1:0` 取得空闲端口后关闭、再传给 `--port`；不解析日志。竞态导致的失败会在启动阶段报错，不会静默连到别的进程。
+  3. 加载时间 = 从 `spawn` 到 `/health` 返回 200（llama.cpp 加载期间返回 503）；首 token = 发出请求到 SSE 第一个 `delta.content`；总耗时 = 整次请求；峰值内存 = 监控线程每 100 ms 读子进程 RSS（`sysinfo`，已有依赖）。没有一项是估算。
+  4. `-ngl 0` 固定 CPU（即使构建带 Metal），`-np 1` 单槽，`--no-warmup`：预热会多出一次无法归属的推理，并让 KV 预留翻倍。
+  5. 子进程由 RAII 结构管理，`Drop` 里 `kill` + `wait` 并删临时日志，错误路径同样适用；错误信息只带 llama.cpp 日志末 6 行且剥掉模型目录，符合「日志不含绝对路径」。
+  6. 提示词模板写在 Rust（`translation_prompt`）而不是 UI，保证同一句两次运行可比；`max_tokens` 固定 256。
+  7. 只有成功生成才写 `test_runs`（`engine`）；缺模型 / 缺运行时 / 家族无适配器 / 后端不是 CPU 时直接返回原因，不落库。命令用 `spawn_blocking`，不阻塞 UI 线程。
+- **影响**：文本模型的 `audioDurationMs` / `realTimeFactor` / CER / WER 仍为 `null`；`audioName` 为空，`referenceText` 存源句。取消正在生成的请求未实现（只有超时保护）；Metal / Vulkan 需要各自的实测与 ADR；Whisper 仍需 whisper.cpp 运行时与适配器。
+- **替代方案（未采用）**：FFI 链接 llama.cpp（编译与分发成本高，且与「运行时由用户安装」冲突）；同步阻塞的 Tauri 命令（会卡 UI 线程）；解析 llama-server 日志拿 timings（脆弱，也拿不到首 token 在子进程内的时刻）。
+
 ## ADR-026：FFmpeg 从 shaka 的 GPL 静态构建下载，与 llama.cpp 同目录管理
 
 - **背景**：Phase 5 音频管线要 `ffmpeg`（解码、重采样到 16 kHz 单声道）与 `ffprobe`（时长、声道探查）。ADR-024 已定「运行时随包不分发、应用内一键安装」。FFmpeg 官方不发布二进制，第三方构建的许可差异很大：带 `--enable-nonfree` 的产物不可再分发，不能进下载目录。

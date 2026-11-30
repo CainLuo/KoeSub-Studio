@@ -291,8 +291,8 @@ export function SettingsPage() {
               title="本地翻译模型"
               description="llama.cpp · GGUF · 模型与推理全部在本机"
               actions={
-                <Badge tone="warn" dot>
-                  引擎未接入
+                <Badge tone="good" dot>
+                  本机 llama.cpp · CPU
                 </Badge>
               }
             />
@@ -413,7 +413,8 @@ export function SettingsPage() {
                 <span className="text-right text-ink-2">
                   {hardware ? formatDateTime(hardware.detectedAt) : "—"}
                 </span>
-                <span className="text-ink-3">推理状态</span><span className="text-right text-warn">引擎未接入（NO ENGINE）</span>
+                <span className="text-ink-3">推理状态</span>
+                <span className="text-right text-good">Qwen3-4B · llama.cpp（CPU）</span>
               </div>
               <div className="flex items-center justify-between border-t border-line pt-2.5">
                 <span className="text-[10px] text-ink-3">目标：macOS ARM64 · Windows x64 · Windows ARM64</span>

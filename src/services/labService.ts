@@ -19,6 +19,10 @@ export interface LabRequest {
   language: string;
   threads: number;
   temperature: number;
+  /** Japanese line handed to a local text model; unused by ASR models. */
+  prompt?: string;
+  contextLength?: number;
+  timeoutSeconds?: number;
   /** The user's model directory; the backend expands `~`. */
   directory: string;
 }
@@ -44,7 +48,7 @@ export class EngineUnavailableError extends Error {
 
   constructor(modelName: string, family: string) {
     super(
-      `Missing runtime dependency: ${family} engine adapter 尚未实现（Phase 4 接入）。本次未加载模型，也不会产出任何指标。`,
+      `Missing runtime dependency: ${family} 的推理适配器尚未实现。本次未加载模型，也不会产出任何指标。`,
     );
     this.name = "EngineUnavailableError";
     this.modelName = modelName;
@@ -118,6 +122,34 @@ export async function runCompatibilityTest(request: LabRequest): Promise<TestRun
   }
 }
 
+/**
+ * Real inference through the installed llama.cpp. The backend refuses with its
+ * reason when the model or runtime is missing, and only stores a run when the
+ * engine actually generated text.
+ */
+export async function runInferenceTest(request: LabRequest): Promise<TestRun> {
+  if (!isTauri()) throw new LabDesktopRequiredError();
+  return invoke<TestRun>("run_inference_test", {
+    request: {
+      modelId: request.model.id,
+      modelName: request.model.name,
+      variantId: request.variant.id,
+      family: request.model.family,
+      quantization: request.variant.quantization,
+      backend: request.backend,
+      fileName: request.variant.files[0] ?? "",
+      directory: request.directory,
+      deviceLabel: request.deviceLabel,
+      threads: request.threads,
+      temperature: request.temperature,
+      contextLength: request.contextLength ?? 16384,
+      prompt: request.prompt ?? "",
+      language: request.language,
+      timeoutSeconds: request.timeoutSeconds ?? 120,
+    },
+  });
+}
+
 /** Stored test runs, newest first; the desktop's `test_runs` table is the source. */
 export async function listTestRuns(): Promise<TestRun[]> {
   if (!isTauri()) throw new LabDesktopRequiredError();
@@ -164,6 +196,14 @@ export async function runLabTest(
     // shows the same evidence that was stored.
     for (const line of run.logs) callbacks.onLog(line);
     callbacks.onProgress(run.status === "passed" ? 100 : 60, "体检结束");
+    return run;
+  }
+
+  if (request.model.engineState === "available") {
+    callbacks.onProgress(30, "加载本机模型并生成");
+    const run = await runInferenceTest(request);
+    for (const line of run.logs) callbacks.onLog(line);
+    callbacks.onProgress(100, "推理结束");
     return run;
   }
 

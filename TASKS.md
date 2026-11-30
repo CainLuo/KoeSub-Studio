@@ -1,8 +1,8 @@
 # TASKS
 
-> 更新时间：2026-11-29
-> 当前阶段：**Phase 11 — 导出（单文件另存 + 批量目录已完成，格式选项未开始）**
-> 阶段状态：**IN_PROGRESS**（Phase 2/3 实现完整待人工验收；Phase 4 第一半已完成，推理适配器未接入；基础运行环境已可一键安装且支持国内镜像；Phase 11 剩 ASS / 纯文本 / CRLF）
+> 更新时间：2026-11-30
+> 当前阶段：**Phase 4 — 模型测试中心（Qwen3-4B 的 llama.cpp CPU 推理纵切已完成；ASR / 对齐 / VAD 引擎未接入）**
+> 阶段状态：**IN_PROGRESS**（Phase 2/3 实现完整待人工验收；Phase 4 已能真实推理 Qwen3-4B 并写入 `engine` 记录；基础运行环境可一键安装且支持国内镜像；Phase 11 剩 ASS / 纯文本 / CRLF）
 
 ## 0. 最新结论（2026-11-27 合规审查）
 
@@ -132,6 +132,15 @@
 
 ## 1. 当前完成位置
 
+### 0.11 Qwen3-4B 本机推理纵切（2026-11-30，Phase 4 后半第一刀）
+
+- `src-tauri/src/llama.rs`：不链接 llama.cpp，而是启动用户从目录安装的 `llama-server`（端口由应用绑定 0 号端口取得，`-ngl 0` 强制 CPU，`--no-warmup` 避免无法归属的预热推理），轮询 `/health` 直到模型加载完；`/v1/chat/completions` 用 `stream: true` 读 SSE，首个 `delta.content` 即首 token；监控线程每 100 ms 采样子进程 RSS。失败时把 llama.cpp 日志末尾几行（剥掉模型目录）附在错误里，并 kill 子进程。
+- 命令 `run_inference_test`（`lab_commands.rs`）：安装记录 → 文件大小 → llama.cpp 记录 → `llama-server` 存在性，全部对上才推理；成功才写 `test_runs`（`dataSource: "engine"`、真实 `loadMs` / `firstTokenMs` / `totalMs` / `peakMemoryMb`）。前置失败返回原因且不落库。
+- 前端：`labService.runInferenceTest` 桥接；实验室把 `llm` 纳入可测类别，Qwen3-4B 的推理测试输入改为「翻译测试文本」，其余模型仍抛 `EngineUnavailableError`。
+- 体检的「推理运行时」改为读真实安装状态：Qwen3 + `llama-server` 在盘上 → 通过（并注明体检不加载模型）；否则失败并指出安装位置。
+- 实测（macOS arm64 / M2 Pro / CPU · 8 线程）：真实 2.33 GiB GGUF 经镜像下载，llama.cpp `b12843` 加载 11,215 ms，首 token 1,155 ms，总耗时 3,043 ms，峰值内存 4,772 MB，译文「早上好。今天也这么早啊。」
+- 未做：Metal / Vulkan 后端（UI 已标不可用）、批量字幕翻译、取消正在生成的请求（当前只受超时保护）、真实窗口里的人工点检。
+
 Phase 1 全部子任务已完成：
 
 | 子任务 | 状态 | 备注 |
@@ -144,7 +153,7 @@ Phase 1 全部子任务已完成：
 | 1.6 工作台 | 完成 | 统计、任务控制、设备、项目、模型、活动 |
 | 1.7 项目页 | 完成 | 搜索/筛选/排序/网格列表/新建项目 |
 | 1.8 模型中心 | 完成 | 分类、详情、兼容性；安装/下载为 `NOT_IMPLEMENTED` |
-| 1.9 模型实验室 | 完成 | 配置、运行、日志、取消、历史；引擎未接入，运行返回 `Missing runtime dependency` |
+| 1.9 模型实验室 | 完成 | 配置、运行、日志、取消、历史；Qwen3-4B 可真实推理（§0.11），ASR 模型仍返回 `Missing runtime dependency` |
 | 1.10 原文校对中心 | 完成 | 双模型差异、编辑、批量确认、快捷键 |
 | 1.11 字幕编辑器 | 完成 | 编辑、时间码、拆分合并、撤销重做、质量检查、SRT |
 | 1.12 设置 | 完成 | 全部接入 appStore 并持久化 |
@@ -171,16 +180,16 @@ Phase 1 全部子任务已完成：
 
 ## 3. 尚未完成 / 已知限制
 
-- 真实 ASR、VAD、对齐、翻译均未实现（按计划属于 Phase 4–9）；推理适配器是下一个卡点，运行时本身已可一键安装。
+- 真实 ASR、VAD、对齐引擎与流水线里的批量翻译仍未实现（Phase 5–9）；模型实验室已能用 Qwen3-4B 真实生成单句译文（§0.11）。
 - 基础运行环境：llama.cpp 已可一键安装（四个平台都钉了实测 SHA-256，macOS arm64 真实安装并执行过 `llama-server --version`）；FFmpeg `n8.1.2-2` 也进了目录（ADR-026），四个平台各两个裸可执行文件，macOS arm64 经镜像真实安装并跑过 `ffmpeg -version` / `ffprobe -version`。
-- 模型下载器已实现（`download_model`）；**官方源的真实模型拉取未验证**：本机到 `huggingface.co` 超时。国内镜像（`hf-mirror.com`）已完成一次完整 2.33 GiB 下载并通过 SHA-256 校验（`TEST_REPORT.md` §21.4）。实验室推理适配器仍未实现，运行返回 `Missing runtime dependency`。
+- 模型下载器已实现（`download_model`）；**官方源的真实模型拉取未验证**：本机到 `huggingface.co` 超时。国内镜像（`hf-mirror.com`）已完成一次完整 2.33 GiB 下载并通过 SHA-256 校验（`TEST_REPORT.md` §21.4、§23）。Qwen3-4B 的实验室推理已打通。
 - 体检的「下一步」已改为如实陈述：`sha256: null` 的变体（Kotoba Whisper 全部量化版本等）不再提示「去模型中心下载」，而是说明下载被禁用；「推理运行时」按模型家族区分 whisper.cpp 与 llama.cpp，并按安装记录说明 llama.cpp 是否已装（2026-11-29，`TEST_REPORT.md` §22）。
 - 设备检测只有 macOS 实机验证；Windows 探测分支编译通过但未在 Windows 运行。
 - 原生文件选择已接入（文件与目录），但未做人工点击验收：选择器在真实窗口中打开/取消需要人工确认一次。
-- 项目、字幕、模型安装记录、设置（ADR-020）与测试记录（ADR-022）均已写入 SQLite；但测试记录目前只有兼容性体检（`inspection`），`engine` 来源仍无实现。
-- 模型实验室仍无推理引擎：体检能证明文件在且格式/量化对得上，不能证明模型能推理。
+- 项目、字幕、模型安装记录、设置（ADR-020）与测试记录（ADR-022）均已写入 SQLite；测试记录现在有 `inspection` 与 `engine` 两种来源。
+- 模型实验室的推理只接了 Qwen3-4B 的 CPU 路径：Metal / Vulkan 未接；Whisper 既无 whisper.cpp 运行时也无适配器，副本条目的发布清单与 SHA-256 仍未核对。
 - 导出：桌面应用用系统保存对话框（`dialog:allow-save` + `write_subtitle_file`）逐个另存，或选一个目录批量写入（`export_subtitles`，含文件名前缀与覆盖确认，ADR-023）；浏览器预览仍为下载。ASS / 纯文本与 CRLF 尚未实现。
-- 自动化测试：Rust 59 项（含命令层端到端）+ 前端 40 项；Playwright / 端到端与界面渲染仍未引入，真实窗口操作只能人工。
+- 自动化测试：Rust 87 项（含命令层端到端）+ 真实模型纵切 1 项（默认忽略）+ 前端 67 项；Playwright / 端到端与界面渲染仍未引入，真实窗口操作只能人工。
 - macOS 公证、Windows 代码签名、自动更新未开始。
 
 ## 4. 当前阻塞
@@ -192,9 +201,9 @@ Phase 1 全部子任务已完成：
 ## 5. 下一次启动第一件事
 
 0. **P0 数据诚实纠偏** —— 已于 2026-11-27 完成，见 §0.1。
-1. **在有网络的环境里真实下载一次** `Qwen3-4B-Q4_K_M.gguf`（2.33 GiB，SHA-256 已核对），确认进程内进度事件、重启后 `model_files` 行与界面状态一致；本机到 `huggingface.co` 超时，这一步未能完成。
-2. **Phase 4 后半：用已安装的 `llama-server` 接推理适配器**：运行时分发已由 ADR-024 定下并实现（不随包、一键安装、钉住摘要），下一步是启动子进程加载 GGUF、拿回真实输出并写入 `dataSource: "engine"` 的记录；先做一条最短纵切（一个固定提示词、一个已安装的 Qwen3-4B），再扩到字幕翻译。
-3. **Phase 9：llama.cpp 本地翻译纵切**（依赖已下载的 Qwen3-4B）：用真实模型生成一条字幕译文并记录耗时与内存，结果以 `dataSource: "engine"` 写入 `test_runs`，不回退远程。
+1. ~~在有网络的环境里真实下载一次 `Qwen3-4B-Q4_K_M.gguf`~~ 与 ~~用已安装的 `llama-server` 接推理适配器~~ —— 已于 2026-11-30 完成（§0.11）：真实 2.33 GiB 权重 + llama.cpp `b12843` 跑出译文并写入 `engine` 记录。仍未做的是在应用窗口里点一次（模型需通过「模型中心」下载，写 `model_files` 行）。
+2. **Phase 9：把纵切接进字幕流水线**：批量把 cue 的日语交给同一个已加载的 `llama-server`，处理超时、取消与重试，结果仍标 `dataSource: "engine"`；不要每句重启进程。
+3. 用真实 `Qwen3-4B-Q4_K_M.gguf` 跑一次兼容性体检，确认真实 GGUF 的元数据规模（tokenizer 数组）不会触发 64 MB 上限。
 4. 清理剩余未验证的模型来源：没有可核对 SHA-256 的条目必须标记「来源待验证」并禁止下载（当前除 Qwen3-4B 外全部如此）。
 5. 有网络时用真实 `Qwen3-4B-Q4_K_M.gguf` 跑一次体检，确认真实 GGUF 的元数据规模（tokenizer 数组）不会触发 64 MB 上限。
 6. Phase 11 剩余：ASS / 纯文本格式、CRLF 换行选项、导出报告落盘。批量目录导出、文件名前缀与覆盖确认已于 2026-11-29 完成（§0.10）。

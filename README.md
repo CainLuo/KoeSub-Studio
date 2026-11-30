@@ -16,7 +16,7 @@
 | 工作台 Dashboard | 统计卡片、任务队列、设备卡、最近项目、模型状态、处理记录 | 真实空状态；设备由 `get_hardware_profile` 实测（浏览器预览显示「无法检测」） |
 | 项目 Projects | 搜索、状态筛选、排序、网格/列表切换、新建项目 | 项目仅存内存；音轨检测 `NOT_IMPLEMENTED` |
 | 模型中心 Model Center | 分类筛选、搜索、详情弹窗、兼容性状态 | 公开来源元数据；全部 `not_tested`；安装状态未知；下载 `NOT_IMPLEMENTED` |
-| 模型实验室 Model Test Lab | 配置、运行、日志、取消、历史、JSON 导出 | 引擎未接入：运行即返回 `Missing runtime dependency`，不产生指标 |
+| 模型实验室 Model Test Lab | 配置、运行、日志、取消、历史、JSON 导出 | Qwen3-4B 经本机 llama.cpp 真实生成译文并记录实测耗时与内存（`engine`）；其余模型仍返回 `Missing runtime dependency` |
 | 原文校对 Review Center | 双模型差异高亮、日语编辑、确认/忽略/无法辨认、批量确认、疑点筛选、快捷键 | 无字幕数据（空状态） |
 | 字幕编辑器 Subtitle Editor | 日中双语编辑、时间码修改、拆分/合并/插入/删除、撤销/重做、质量检查、SRT 导出 | 编辑与 SRT 构建为真实纯函数；无字幕数据 |
 | 设置 Settings | 主题/密度/减少动画、存储路径、推理与内存、本地翻译模型、隐私与输出、恢复默认 | 设置持久化到 SQLite（桌面）/ `localStorage`（浏览器预览），ADR-020；硬件实测值（桌面端）与「重新检测硬件」 |
@@ -60,7 +60,7 @@ npm run tauri:build
 
 1. **不得用 Mock 冒充功能。** 未实现的页面显示空状态与 `NOT_IMPLEMENTED`；示例数据只存在于 `src/fixtures/`，需要 `VITE_DEMO_FIXTURES=true` 才加载，且必须可见标注。
 2. **不虚构兼容性。** 兼容性状态来自 `CompatibilityStatus` 枚举，未验证一律为 `not_tested`；来源未核对的变体 `sha256` 为 `null`，下载保持禁用。
-3. **不假装成功。** 未安装模型返回 `Missing model file`；运行时与变体不匹配返回 `Runtime mismatch`；引擎未接入返回 `Missing runtime dependency`，且不产生任何指标或测试记录。
+3. **不假装成功。** 未安装模型返回 `Missing model file`；运行时与变体不匹配返回 `Runtime mismatch`；引擎未接入返回 `Missing runtime dependency`，且不产生任何指标或测试记录。真实推理只有在引擎确实跑完时才写入 `engine` 记录，指标全部来自实测。
 4. **文档驱动。** 每批次开发必须更新 `TASKS.md`、`CHANGELOG.md` 与对应阶段文档。
 
 详细规格见 [`docs/PROJECT_SPEC.md`](docs/PROJECT_SPEC.md) 与 [`docs/WORK_SPEC.md`](docs/WORK_SPEC.md)。

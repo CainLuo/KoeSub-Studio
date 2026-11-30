@@ -7,6 +7,7 @@ mod export_commands;
 mod gguf;
 mod hardware;
 mod lab_commands;
+mod llama;
 mod media;
 mod model_commands;
 mod project_commands;
@@ -131,6 +132,7 @@ pub fn run() {
             model_commands::list_model_files,
             model_commands::remove_model_files,
             lab_commands::run_compatibility_test,
+            lab_commands::run_inference_test,
             lab_commands::list_test_runs,
             lab_commands::clear_test_runs,
             export_commands::write_subtitle_file,

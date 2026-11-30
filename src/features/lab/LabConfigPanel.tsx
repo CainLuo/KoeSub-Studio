@@ -45,6 +45,7 @@ export function LabConfigPanel({
     model?.variants.find((item) => item.id === config.variantId) ??
     (model ? pickDefaultVariant(model) : undefined);
 
+  const isTextModel = model?.category === "llm";
   const runtimeOptions = (variant?.runtimes ?? []).map((runtime) => {
     const support = platformRuntimeAvailability[runtime];
     return {
@@ -86,10 +87,15 @@ export function LabConfigPanel({
     });
   };
 
-  const canRun = Boolean(model && variant) && (config.mode === "compatibility" || config.audioName.trim().length > 0);
+  const inferenceInputReady = isTextModel
+    ? config.prompt.trim().length > 0
+    : config.audioName.trim().length > 0;
+  const canRun = Boolean(model && variant) && (config.mode === "compatibility" || inferenceInputReady);
   const blockedReason =
-    config.mode === "inference" && !config.audioName.trim()
-      ? "推理测试需要先选择测试音频。"
+    config.mode === "inference" && !inferenceInputReady
+      ? isTextModel
+        ? "推理测试需要先填写待翻译的文本。"
+        : "推理测试需要先选择测试音频。"
       : null;
 
   return (
@@ -98,7 +104,11 @@ export function LabConfigPanel({
         icon={<SlidersHorizontal size={14} />}
         title="测试配置"
         description="只展示当前平台与模型真正可用的组合"
-        actions={<Badge tone="warn">引擎未接入</Badge>}
+        actions={
+          <Badge tone={model?.engineState === "available" ? "good" : "warn"}>
+            {model?.engineState === "available" ? "本机推理可用" : "引擎未接入"}
+          </Badge>
+        }
       />
       <div className="space-y-3.5 px-4 pb-4">
         <div>
@@ -115,7 +125,9 @@ export function LabConfigPanel({
           <p className="mt-1.5 text-[10px] leading-relaxed text-ink-3">
             {config.mode === "compatibility"
               ? "检查系统、架构、运行时、依赖与模型加载能力。"
-              : "使用测试音频执行真实推理，并记录加载时间、RTF、内存与识别文本。"}
+              : isTextModel
+                ? "把测试文本交给本机 llama.cpp 生成译文，并记录加载时间、首字延迟与内存。"
+                : "使用测试音频执行真实推理，并记录加载时间、RTF、内存与识别文本。"}
           </p>
         </div>
 
@@ -175,58 +187,77 @@ export function LabConfigPanel({
           />
         </Field>
 
-        <Field
-          label="测试音频"
-          htmlFor="lab-audio"
-          hint="Phase 1 不会读取真实音频；Phase 3 将接入 FFmpeg 解码与真实切片。"
-        >
-          <div className="flex gap-2">
-            <Input
-              id="lab-audio"
-              value={config.audioName}
-              onChange={(event) => onChange({ audioName: event.target.value })}
-              placeholder="sample_office_01.wav"
+        {isTextModel ? (
+          <Field
+            label="翻译测试文本（日语）"
+            htmlFor="lab-prompt"
+            hint="交给本机 llama.cpp 生成简体中文译文；提示词模板固定，结果写入测试记录。"
+          >
+            <Textarea
+              id="lab-prompt"
+              value={config.prompt}
+              onChange={(event) => onChange({ prompt: event.target.value })}
+              placeholder="おはよう。今日も早いね。"
+              className="min-h-16 text-[11px]"
               disabled={running}
-              className="font-mono text-[11px]"
             />
-            <Button
-              variant="secondary"
-              className="shrink-0"
-              icon={<Upload size={12} />}
-              disabled={running}
-              onClick={() => onChange({ audioName: "sample_office_01.wav" })}
-            >
-              示例
-            </Button>
-          </div>
-        </Field>
-
-        {config.audioName ? (
-          <div className="rounded-[8px] border border-line bg-panel-2/60 p-2.5">
-            <div className="mb-1.5 flex items-center justify-between text-[9.5px] text-ink-3">
-              <span className="inline-flex items-center gap-1">
-                <AudioWaveform size={10} /> {config.audioName}
-              </span>
-              <span className="tabular-nums">00:60 · 16kHz mono</span>
-            </div>
-            <div className="flex h-7 items-center gap-px">
-              {waveformHeights.map((height, index) => (
-                <span
-                  key={index}
-                  className={cn(
-                    "flex-1 rounded-full",
-                    index < 22 ? "bg-accent/70" : "bg-ink-3/25",
-                  )}
-                  style={{ height: `${height}%` }}
-                />
-              ))}
-            </div>
-          </div>
+          </Field>
         ) : (
-          <div className="flex items-center gap-2 rounded-[8px] border border-dashed border-line px-2.5 py-3 text-[10px] text-ink-3">
-            <AudioWaveform size={13} />
-            {config.mode === "inference" ? "选择音频后才能运行推理测试" : "兼容性测试不需要音频"}
-          </div>
+          <>
+            <Field
+              label="测试音频"
+              htmlFor="lab-audio"
+              hint="Phase 1 不会读取真实音频；Phase 3 将接入 FFmpeg 解码与真实切片。"
+            >
+              <div className="flex gap-2">
+                <Input
+                  id="lab-audio"
+                  value={config.audioName}
+                  onChange={(event) => onChange({ audioName: event.target.value })}
+                  placeholder="sample_office_01.wav"
+                  disabled={running}
+                  className="font-mono text-[11px]"
+                />
+                <Button
+                  variant="secondary"
+                  className="shrink-0"
+                  icon={<Upload size={12} />}
+                  disabled={running}
+                  onClick={() => onChange({ audioName: "sample_office_01.wav" })}
+                >
+                  示例
+                </Button>
+              </div>
+            </Field>
+
+            {config.audioName ? (
+              <div className="rounded-[8px] border border-line bg-panel-2/60 p-2.5">
+                <div className="mb-1.5 flex items-center justify-between text-[9.5px] text-ink-3">
+                  <span className="inline-flex items-center gap-1">
+                    <AudioWaveform size={10} /> {config.audioName}
+                  </span>
+                  <span className="tabular-nums">00:60 · 16kHz mono</span>
+                </div>
+                <div className="flex h-7 items-center gap-px">
+                  {waveformHeights.map((height, index) => (
+                    <span
+                      key={index}
+                      className={cn(
+                        "flex-1 rounded-full",
+                        index < 22 ? "bg-accent/70" : "bg-ink-3/25",
+                      )}
+                      style={{ height: `${height}%` }}
+                    />
+                  ))}
+                </div>
+              </div>
+            ) : (
+              <div className="flex items-center gap-2 rounded-[8px] border border-dashed border-line px-2.5 py-3 text-[10px] text-ink-3">
+                <AudioWaveform size={13} />
+                {config.mode === "inference" ? "选择音频后才能运行推理测试" : "兼容性测试不需要音频"}
+              </div>
+            )}
+          </>
         )}
 
         <details className="group rounded-[8px] border border-line bg-panel-2/40">
@@ -331,7 +362,9 @@ export function LabConfigPanel({
                   tone: "info",
                   title: "为什么测试会失败",
                   description:
-                    "推理引擎尚未实现。兼容性测试会检查安装记录、文件、GGUF 头部与量化并写入测试记录；任何推理指标仍为空，运行以 Missing runtime dependency 结束。",
+                    model?.engineState === "available"
+                      ? "Qwen3-4B 会通过已安装的 llama.cpp 在本机真实加载并生成译文，记录真实加载、首字与总耗时以及峰值内存；其余模型仍未接入推理适配器。"
+                      : "推理引擎尚未实现。兼容性测试会检查安装记录、文件、GGUF 头部与量化并写入测试记录；任何推理指标仍为空，运行以 Missing runtime dependency 结束。",
                 })
               }
               className="mt-1.5 w-full text-center text-[10px] text-ink-3 transition-colors hover:text-ink-2"

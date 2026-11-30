@@ -133,12 +133,12 @@ export function Sidebar() {
             </div>
             <div className="text-[9.5px] text-ink-3">磁盘配额尚未检测</div>
           </div>
-          <div className="flex items-center justify-between rounded-[7px] border border-warn/20 bg-warn/[0.06] px-2 py-1.5">
-            <span className="inline-flex items-center gap-1.5 text-[10px] font-medium text-warn">
+          <div className="flex items-center justify-between rounded-[7px] border border-good/20 bg-good/[0.06] px-2 py-1.5">
+            <span className="inline-flex items-center gap-1.5 text-[10px] font-medium text-good">
               <FlaskConical size={11} />
-              引擎未接入
+              本机推理 · Qwen3-4B
             </span>
-            <span className="text-[9.5px] text-ink-3">Phase 1</span>
+            <span className="text-[9.5px] text-ink-3">CPU</span>
           </div>
           <div className="flex items-center justify-between">
             <span className="text-[9.5px] text-ink-3">v0.1.0 · UI Preview</span>

@@ -2,6 +2,23 @@
 
 所有重要变更记录在此。格式参考 Keep a Changelog，版本遵循语义化版本。
 
+## [Unreleased] — 2026-11-30（Qwen3-4B 接通本机 llama.cpp 推理）
+
+### 新增
+
+- `src-tauri/src/llama.rs`：启动已安装的 `llama-server` 加载 GGUF（`-ngl 0`，纯 CPU），轮询 `/health` 得到真实加载时间；用 SSE 读 `/v1/chat/completions`，第一个内容分块的时刻就是首 token 延迟；每 100 ms 采样子进程 RSS 得到峰值内存。结束与任何错误路径都会 `kill` + `wait`，临时日志只取末尾几行并剥掉模型目录（ADR-027）。
+- 命令 `run_inference_test`：先核对 `model_files` 记录、磁盘文件大小、`llama.cpp` 安装记录与 `llama-server` 是否存在，再真正推理。成功后写入 `test_runs`：`dataSource: "engine"`、状态 `passed`、真实 `loadMs` / `firstTokenMs` / `totalMs` / `peakMemoryMb`，`transcript` 是模型输出。前置条件不满足时返回原因，**不写任何记录**。
+- 模型实验室纳入 `llm` 类别：Qwen3-4B 的推理测试用「翻译测试文本（日语）」而不是音频；提示词模板固定在 Rust（日语 → 简体中文），同一句两次运行可比。
+- Qwen3-4B 条目标为 `engineState: "available"`；顶栏、侧边栏与设置页的「引擎未接入」改为「本机推理 · Qwen3-4B / 本机 llama.cpp · CPU」，其余模型仍是 `coming_soon`。
+
+### 变更
+
+- 兼容性体检的「推理运行时」在 Qwen3 家族且 `llama-server` 在磁盘上时改为通过，并注明体检只读文件、不产生推理指标；缺运行时仍失败并说明去哪里安装。Qwen3-4B 的文件体检因此可以真实通过。
+
+### 实测
+
+- 真实 `Qwen3-4B-Q4_K_M.gguf`（2,497,280,256 字节，SHA-256 `7485fe6f…4fdf5`）经 `hf-mirror.com` 下载，由已安装的 llama.cpp `b12843` 加载：译文「早上好。今天也这么早啊。」，加载 11,215 ms、首 token 1,155 ms、总耗时 3,043 ms、峰值内存 4,772 MB（`TEST_REPORT.md` §23）。
+
 ## [Unreleased] — 2026-11-29（体检日志不再给出走不通的下一步）
 
 ### 修复

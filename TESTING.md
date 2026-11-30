@@ -68,6 +68,8 @@
 | A-41 | Rust · 镜像（真实网络） | 通过 `ghproxy.net` 安装同一归档并通过钉住的摘要；`hf-mirror.com` 的取消→续传不截断 | `runtime_commands::tests::network_installs_the_same_archive_through_the_mirror`、`downloads::tests::network_mirror_supports_range_resume` |
 | A-43 | Rust · FFmpeg 目录与多文件安装 | 每个平台两个裸可执行文件（ffmpeg + ffprobe）都钉了 64 位摘要、非零体积，URL 指向同名资产，Windows 期望 `.exe`；两个 Raw 文件先后落盘并加执行权限、资产名不残留在安装目录、进度按两个文件的总量计算；缺一个二进制整次拒绝 | `runtimes::tests::ffmpeg_ships_two_raw_executables_per_platform`、`runtime_commands::tests::a_raw_component_places_every_file_it_promises` |
 | A-44 | Rust · 完整模型下载（真实网络） | 经 `hf-mirror.com` 完整拉取 Qwen3-4B Q4_K_M：镜像报告的 total 等于目录值、落盘 2,497,280,256 字节、SHA-256 为 `7485fe6f…534fdf5`、`.part` 已改名 | `downloads::tests::network_downloads_the_full_qwen3_4b_from_the_mirror`（336 s 通过） |
+| A-46 | Rust · 推理前置条件 | 无安装记录 / 无 llama.cpp 记录 / 家族无适配器 / 后端不是 CPU 均被拒绝且不写任何记录；think 块被移除、普通答案原样保留 | `lab_commands::tests::inference_*`、`llama::tests::*` |
+| A-47 | Rust · 真实推理（真实模型与运行时） | 真实 2.33 GiB GGUF + 已安装 llama.cpp `b12843`：译文非空、`dataSource: "engine"`、`loadMs` / `firstTokenMs` / `peakMemoryMb` 均大于 0、只写一条记录 | `lab_commands::tests::network_generates_a_translation_with_the_real_qwen3_4b`（14.41 s 通过） |
 | A-45 | Rust · FFmpeg 镜像安装（真实网络） | 经 `ghproxy.net` 装好 ffmpeg + ffprobe，两份摘要都通过，两个程序都能执行 `-version` | `runtime_commands::tests::network_installs_ffmpeg_through_the_mirror` |
 | A-42 | 前端 · 官方源失败后改镜像 | 官方源真实失败 → `mirrorFallbacks` 置位；取消不置位；`retryWithMirror` 写入 `downloadSource: "mirror"` 并以镜像重试；模型侧 `downloadVariantViaMirror` 同样切换设置且请求 URL 变为镜像 | `src/store/runtimeStore.test.ts`、`src/store/modelStore.test.ts` |
 
@@ -96,6 +98,7 @@
 | M-11 | 设置持久化 · 浏览器 | `npm run dev` 改主题 → 刷新 | 保留（浏览器预览存 localStorage，不写数据库） | 待人工 |
 | M-12 | 模型实验室 · 兼容性体检 | 桌面应用 → 实验室 → 选已安装变体 → 运行兼容性测试 | 日志逐条列出平台 / 安装记录 / 文件 / GGUF 头部 / 量化 / 内存 / 后端 / 推理运行时；历史新增一条「文件体检 · 失败」，失败原因说明缺运行时；所有推理指标为 `—` | 待人工 |
 | M-12b | 模型实验室 · 推理测试 | 同上，切到「推理测试」→ 选音频 → 运行 | 立即失败并返回 `Missing runtime dependency`；进度不冒进到 100%；历史不新增记录 | 待人工 |
+| M-23 | 实验室 · Qwen3-4B 真实推理 | 模型中心下载 Qwen3-4B（2.33 GiB，需先装好 llama.cpp）→ 实验室选 Qwen3-4B · CPU · 推理测试 → 填一句日语 → 运行 | 徽章显示「真实推理」；日志出现加载 / 首个 token / 峰值内存四行；译文为简体中文；历史里新增一条 `engine` 记录；期间界面不卡死（推理在后台线程） | 待人工 |
 | M-22 | 下载源切换 | 模型中心切到「国内镜像」→ 下载一个已核对 SHA-256 的变体；再切回官方源 | 镜像下真实落盘且校验通过；界面显示的来源与设置一致；重启后选择保留；官方源不联网时失败会报真实网络错误而不是悄悄换成镜像 | 待人工 |
 | M-21 | 基础运行环境 · 一键安装 | 设置 → 基础运行环境 → 「一键安装」 | 进度按真实字节增长；完成后显示「已安装」、版本 `b12843`、占用与安装目录；再次打开应用仍是已安装；「移除」后目录消失且回到「未安装」；断网时显示真实失败原因，`runtimes/llama-cpp/*.part` 保留以便继续 | 待人工 |
 | M-20 | 字幕导出 · 批量目录 | 编辑器 → 导出字幕 → 切到「同一目录」→ 选择目录 → 填前缀（如 `EP01`）→ 导出 | 目录里出现 `EP01.japanese.srt` 等文件，内容与预览一致；同名文件已存在时先提示列出文件名，点「覆盖并导出」才写入；「取消」不动任何文件；前缀含 `/` 时输入框下方变红且导出按钮禁用 | 待人工 |

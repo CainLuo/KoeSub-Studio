@@ -746,3 +746,44 @@ cargo test --lib --ignored network -> FAILED: Unable to connect ... connection t
 
 - 未在运行中的窗口里重新点一次体检核对新文案（需要重启 `tauri dev` 通过 Rust 重编译才能看到后端新句子）。
 - 推理适配器仍未写：Whisper 也仍缺 whisper.cpp 运行时，Kotoba 条目本身还没有可核对的发布清单与 SHA-256。
+
+## 23. Qwen3-4B 本机 llama.cpp 推理纵切（2026-11-30）
+
+### 23.1 实现
+
+- `src-tauri/src/llama.rs`：启动已安装的 `llama-server`（端口由应用绑定 `127.0.0.1:0` 取空闲端口，`-ngl 0` 纯 CPU，`-np 1`，`--no-warmup`），轮询 `/health` 得到加载时间；`/v1/chat/completions` 用 `stream: true` 读 SSE，首个 `delta.content` 即首 token；监控线程每 100 ms 采样子进程 RSS 取峰值。`Drop` 里 `kill` + `wait` 并删临时日志，错误信息只带 llama.cpp 日志末几行且剥掉模型目录。
+- `lab_commands::run_inference_test`：先核对 `model_files` 记录、磁盘文件大小、`llama.cpp` 安装记录与 `llama-server` 是否存在，再进入 `spawn_blocking` 推理；只有生成成功才写 `test_runs`（`dataSource: "engine"`、`status: "passed"`、真实 `loadMs` / `firstTokenMs` / `totalMs` / `peakMemoryMb`、`transcript`）。前置条件不满足时返回原因，**不写记录**。
+- 提示词模板固定在 Rust（日语 → 简体中文，`max_tokens` 256），前端只提供待翻译的日语文本；`temperature`、`contextLength`、`timeoutSeconds` 来自实验室配置与设置。
+- 兼容性体检的「推理运行时」改为读真实安装状态：Qwen3 家族 + `llama-server` 在盘上 → 通过，并注明体检只读文件；否则失败并指出安装位置。
+
+### 23.2 真实推理（macOS 27.2.1 · Apple M2 Pro · CPU · 8 线程）
+
+| 项 | 实测值 |
+| --- | --- |
+| 模型 | `Qwen3-4B-Q4_K_M.gguf`，`hf-mirror.com` 下载，2,497,280,256 字节，SHA-256 `7485fe6f…4fdf5` |
+| 运行时 | 应用内安装的 llama.cpp `b12843`（`llama-server` 1.1.0-dev，Darwin arm64） |
+| 输入 | 「おはよう。今日も早いね。」 |
+| 输出 | 「早上好。今天也这么早啊。」 |
+| 加载时间 | 11,215 ms |
+| 首 token | 1,155 ms |
+| 总耗时 | 3,043 ms |
+| 峰值内存 | 4,772 MB（子进程 RSS） |
+| 记录 | `dataSource: "engine"`、`status: "passed"`、只写一条，`audioDurationMs` / RTF / CER 等仍为 `null` |
+
+### 23.3 命令结果
+
+| 命令 | 结果 |
+| --- | --- |
+| `npx tsc -b` | 退出码 0 |
+| `npm run build` | 退出码 0（`index-DUeK8yf7.js` 493.07 kB / gzip 148.36 kB） |
+| `npm test` | **11 文件 67 passed**（`labService.test.ts` 7 项，新增后端调用与「不可用家族仍拒绝」） |
+| `cargo test --lib` | **87 passed / 7 ignored**（新增 4 项前置条件测试 + `llama` 3 项纯函数测试） |
+| `cargo test --lib -- --ignored network_generates_a_translation_with_the_real_qwen3_4b` | **passed**（14.41 s） |
+| `cargo build --lib` | 退出码 0 |
+
+### 23.4 未覆盖 / 仍需人工
+
+- 未在运行中的桌面窗口里点一次完整流程（模型需通过「模型中心」下载才会写入 `model_files` 行，本轮验证用的是临时目录里的真实文件 + 测试专用数据库行）；已在 `TESTING.md` 登记为 M-23。
+- 正在生成的请求无法中途取消：只有超时（默认 120 s）会结束它；进程在退出时由 `Drop` 结束。
+- Metal / Vulkan 后端未接（UI 已标不可用），Whisper 仍无 whisper.cpp 运行时与适配器；批量字幕翻译与流水线集成未做。
+- 只在一台 macOS arm64 机器上实测；Windows / Linux 的 `llama-server.exe` 启动路径已按平台取名，但未在实机跑过。
