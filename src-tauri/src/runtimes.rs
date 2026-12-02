@@ -11,7 +11,8 @@
 
 use serde::Serialize;
 
-/// How a published file is packed.
+/// How a published file is packed. FFmpeg ships raw executables; llama.cpp uses
+/// a tarball on macOS/Linux and a zip on Windows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ArchiveKind {
@@ -42,8 +43,31 @@ impl DownloadSource {
     }
 }
 
+/// The GPU backend an archive is built for. `Any` means the file does not
+/// depend on one (FFmpeg), so the installer ignores the machine's backend.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Backend {
+    Any,
+    Metal,
+    Vulkan,
+    Cpu,
+}
+
+impl Backend {
+    /// What the settings panel shows next to the component.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Any => "通用",
+            Self::Metal => "Metal",
+            Self::Vulkan => "Vulkan",
+            Self::Cpu => "CPU",
+        }
+    }
+}
+
 /// One download of a component. FFmpeg needs two of them (`ffmpeg` and
-/// `ffprobe`), llama.cpp needs one archive.
+/// `ffprobe`).
 #[derive(Debug)]
 pub struct RuntimeFile {
     /// File name upstream publishes: the URL suffix and the local temp name.
@@ -65,6 +89,9 @@ pub struct RuntimeFile {
 pub struct RuntimeAsset {
     /// `<std::env::consts::OS>-<std::env::consts::ARCH>`, e.g. `macos-aarch64`.
     pub platform: &'static str,
+    /// The GPU build this archive carries; the installer picks the one the
+    /// detected GPU can run, so it never downloads a second engine.
+    pub backend: Backend,
     pub files: &'static [RuntimeFile],
     /// Executables that must exist after installing, relative to the install
     /// root. A component missing one of them is refused, not recorded.
@@ -98,12 +125,12 @@ pub struct RuntimeComponent {
     pub assets: &'static [RuntimeAsset],
 }
 
-/// Releases are build tags, not semantic versions: llama.cpp publishes
-/// `b<number>` builds and never moves an existing tag.
-const LLAMA_CPP_VERSION: &str = "b12843";
-
 /// FFmpeg builds are tagged by the FFmpeg release they were built from.
 const FFMPEG_VERSION: &str = "n8.1.2-2";
+
+/// llama.cpp releases are build tags, not semantic versions: `b<number>` builds
+/// are never moved once published.
+const LLAMA_CPP_VERSION: &str = "b12843";
 
 pub const COMPONENTS: &[RuntimeComponent] = &[
     RuntimeComponent {
@@ -111,11 +138,12 @@ pub const COMPONENTS: &[RuntimeComponent] = &[
         name: "llama.cpp",
         version: LLAMA_CPP_VERSION,
         license: "MIT",
-        summary: "本地 GGUF 推理运行时（llama-server / llama-cli），翻译模型由它加载。",
+        summary: "本地 GGUF 推理运行时（llama-server），日中翻译模型由它加载；不连接远程 API。",
         source_url: "https://github.com/ggml-org/llama.cpp/releases/tag/b12843",
         assets: &[
             RuntimeAsset {
                 platform: "macos-aarch64",
+                backend: Backend::Metal,
                 files: &[RuntimeFile {
                     asset_name: "llama-b12843-bin-macos-arm64.tar.gz",
                     name: "llama-b12843-bin-macos-arm64.tar.gz",
@@ -129,6 +157,7 @@ pub const COMPONENTS: &[RuntimeComponent] = &[
             },
             RuntimeAsset {
                 platform: "macos-x86_64",
+                backend: Backend::Metal,
                 files: &[RuntimeFile {
                     asset_name: "llama-b12843-bin-macos-x64.tar.gz",
                     name: "llama-b12843-bin-macos-x64.tar.gz",
@@ -142,6 +171,7 @@ pub const COMPONENTS: &[RuntimeComponent] = &[
             },
             RuntimeAsset {
                 platform: "linux-x86_64",
+                backend: Backend::Cpu,
                 files: &[RuntimeFile {
                     asset_name: "llama-b12843-bin-ubuntu-x64.tar.gz",
                     name: "llama-b12843-bin-ubuntu-x64.tar.gz",
@@ -155,6 +185,7 @@ pub const COMPONENTS: &[RuntimeComponent] = &[
             },
             RuntimeAsset {
                 platform: "windows-x86_64",
+                backend: Backend::Cpu,
                 files: &[RuntimeFile {
                     asset_name: "llama-b12843-bin-win-cpu-x64.zip",
                     name: "llama-b12843-bin-win-cpu-x64.zip",
@@ -162,6 +193,23 @@ pub const COMPONENTS: &[RuntimeComponent] = &[
                     mirror_url: "https://ghproxy.net/https://github.com/ggml-org/llama.cpp/releases/download/b12843/llama-b12843-bin-win-cpu-x64.zip",
                     sha256: "53cc9a5e7a796398a86b0665ff07a360735ad070ee13e4fdd69f68950ff1b44c",
                     size_bytes: 25_413_702,
+                    archive: ArchiveKind::Zip,
+                }],
+                binaries: &["llama-server.exe", "llama-cli.exe"],
+            },
+            // One Vulkan build covers AMD, Intel and NVIDIA cards; it is the only
+            // GPU build pinned for Windows, because a CUDA package has not been
+            // measured here and a pin without a measured digest cannot be added.
+            RuntimeAsset {
+                platform: "windows-x86_64",
+                backend: Backend::Vulkan,
+                files: &[RuntimeFile {
+                    asset_name: "llama-b12843-bin-win-vulkan-x64.zip",
+                    name: "llama-b12843-bin-win-vulkan-x64.zip",
+                    url: "https://github.com/ggml-org/llama.cpp/releases/download/b12843/llama-b12843-bin-win-vulkan-x64.zip",
+                    mirror_url: "https://ghproxy.net/https://github.com/ggml-org/llama.cpp/releases/download/b12843/llama-b12843-bin-win-vulkan-x64.zip",
+                    sha256: "36c21a6f74695b573a9099cc78073d2b880e01c71faf43414c2bc3c1dea90826",
+                    size_bytes: 39_399_534,
                     archive: ArchiveKind::Zip,
                 }],
                 binaries: &["llama-server.exe", "llama-cli.exe"],
@@ -182,6 +230,7 @@ pub const COMPONENTS: &[RuntimeComponent] = &[
         assets: &[
             RuntimeAsset {
                 platform: "macos-aarch64",
+                backend: Backend::Any,
                 files: &[
                     RuntimeFile {
                         asset_name: "ffmpeg-osx-arm64",
@@ -206,6 +255,7 @@ pub const COMPONENTS: &[RuntimeComponent] = &[
             },
             RuntimeAsset {
                 platform: "macos-x86_64",
+                backend: Backend::Any,
                 files: &[
                     RuntimeFile {
                         asset_name: "ffmpeg-osx-x64",
@@ -230,6 +280,7 @@ pub const COMPONENTS: &[RuntimeComponent] = &[
             },
             RuntimeAsset {
                 platform: "linux-x86_64",
+                backend: Backend::Any,
                 files: &[
                     RuntimeFile {
                         asset_name: "ffmpeg-linux-x64",
@@ -254,6 +305,7 @@ pub const COMPONENTS: &[RuntimeComponent] = &[
             },
             RuntimeAsset {
                 platform: "windows-x86_64",
+                backend: Backend::Any,
                 files: &[
                     RuntimeFile {
                         asset_name: "ffmpeg-win-x64.exe",
@@ -280,6 +332,16 @@ pub const COMPONENTS: &[RuntimeComponent] = &[
     },
 ];
 
+/// whisper.cpp is not installed by the app: it is the user's own system binary.
+/// It still belongs in the "base environment" panel, which must list the whole
+/// non-model chain instead of implying FFmpeg is all it takes.
+pub const WHISPER_ID: &str = "whisper-cpp";
+
+/// Where to get whisper-cli. There is no pinned archive for the app to verify,
+/// so the app reports it as missing and points at the system install instead of
+/// downloading a build it cannot hash.
+pub const WHISPER_INSTALL_HINT: &str = "应用不自动安装 whisper-cli：macOS 运行 brew install whisper.cpp；Windows / Linux 安装后确保 whisper-cli 在 PATH 中，然后重新检测。";
+
 pub fn component(id: &str) -> Option<&'static RuntimeComponent> {
     COMPONENTS.iter().find(|entry| entry.id == id)
 }
@@ -290,18 +352,23 @@ pub fn asset_for(
     component: &'static RuntimeComponent,
     os: &str,
     arch: &str,
+    backend: Backend,
 ) -> Result<&'static RuntimeAsset, String> {
     let platform = format!("{os}-{arch}");
-    component
-        .assets
-        .iter()
-        .find(|asset| asset.platform == platform)
-        .ok_or_else(|| {
-            format!(
-                "{} 还没有为 {platform} 提供预编译运行时；该平台需要自己的构建与校验和后才能一键安装。",
-                component.name
-            )
+    let pinned = |wanted: Backend| {
+        component.assets.iter().find(|asset| {
+            asset.platform == platform && (asset.backend == wanted || asset.backend == Backend::Any)
         })
+    };
+    // A GPU build is an optimisation, not a requirement: a platform that pins no
+    // build for the wanted backend still installs its CPU build instead of being
+    // reported as unsupported.
+    pinned(backend).or_else(|| pinned(Backend::Cpu)).ok_or_else(|| {
+        format!(
+            "{} 还没有为 {platform} 提供预编译运行时；该平台需要自己的构建与校验和后才能一键安装。",
+            component.name
+        )
+    })
 }
 
 /// The URL for a source. Both point at the same file; a mirror only changes the
@@ -314,9 +381,12 @@ pub fn url_for(file: &RuntimeFile, source: DownloadSource) -> &'static str {
 }
 
 /// The build for the machine the app is running on.
-pub fn host_asset(id: &str) -> Result<(&'static RuntimeComponent, &'static RuntimeAsset), String> {
+pub fn host_asset(
+    id: &str,
+    backend: Backend,
+) -> Result<(&'static RuntimeComponent, &'static RuntimeAsset), String> {
     let entry = component(id).ok_or_else(|| format!("未知的运行时组件：{id}"))?;
-    let asset = asset_for(entry, std::env::consts::OS, std::env::consts::ARCH)?;
+    let asset = asset_for(entry, std::env::consts::OS, std::env::consts::ARCH, backend)?;
     Ok((entry, asset))
 }
 
@@ -413,14 +483,59 @@ mod tests {
     }
 
     #[test]
+    fn a_mac_installs_the_metal_build_and_ffmpeg_ignores_the_backend() {
+        let llama = component("llama-cpp").expect("catalogued");
+        let metal = asset_for(llama, "macos", "aarch64", Backend::Metal).expect("metal build");
+        assert_eq!(metal.backend, Backend::Metal);
+
+        // FFmpeg does not depend on a GPU: every detected backend resolves to
+        // the same verified files.
+        let ffmpeg = component("ffmpeg").expect("catalogued");
+        for backend in [Backend::Metal, Backend::Vulkan, Backend::Cpu] {
+            assert_eq!(
+                asset_for(ffmpeg, "windows", "x86_64", backend)
+                    .expect("ffmpeg is pinned")
+                    .backend,
+                Backend::Any,
+                "{backend:?} must not change which FFmpeg build is installed"
+            );
+        }
+    }
+
+    #[test]
+    fn the_windows_catalogue_carries_a_gpu_build_next_to_the_cpu_one() {
+        let llama = component("llama-cpp").expect("catalogued");
+        let vulkan = asset_for(llama, "windows", "x86_64", Backend::Vulkan).expect("vulkan build");
+        assert_eq!(vulkan.backend, Backend::Vulkan);
+        assert_eq!(vulkan.download_bytes(), 39_399_534);
+        assert!(vulkan
+            .files
+            .iter()
+            .all(|file| file.archive == ArchiveKind::Zip));
+        assert!(vulkan.binaries.iter().all(|name| name.ends_with(".exe")));
+
+        let cpu = asset_for(llama, "windows", "x86_64", Backend::Cpu).expect("cpu build");
+        assert_eq!(cpu.backend, Backend::Cpu);
+    }
+
+    #[test]
+    fn a_platform_that_pins_only_a_cpu_build_still_installs_it() {
+        // Linux pins no Vulkan build, so the machine gets the CPU one instead of
+        // a "platform unsupported" error.
+        let llama = component("llama-cpp").expect("catalogued");
+        let found = asset_for(llama, "linux", "x86_64", Backend::Vulkan).expect("cpu fallback");
+        assert_eq!(found.backend, Backend::Cpu);
+    }
+
+    #[test]
     fn a_platform_without_a_build_says_so_instead_of_guessing() {
-        let llama = component("llama-cpp").expect("llama.cpp is catalogued");
+        let ffmpeg = component("ffmpeg").expect("ffmpeg is catalogued");
         assert!(
-            asset_for(llama, "macos", "aarch64").is_ok(),
+            asset_for(ffmpeg, "macos", "aarch64", Backend::Metal).is_ok(),
             "macos-aarch64 is pinned"
         );
 
-        let error = asset_for(llama, "freebsd", "x86_64")
+        let error = asset_for(ffmpeg, "freebsd", "x86_64", Backend::Cpu)
             .expect_err("an uncovered platform must not resolve to some other build");
         assert!(error.contains("freebsd-x86_64"), "{error}");
         assert!(error.contains("一键安装"), "{error}");
@@ -428,20 +543,20 @@ mod tests {
 
     #[test]
     fn windows_builds_expect_executables_and_unix_builds_do_not() {
-        let llama = component("llama-cpp").expect("catalogued");
-        let windows = asset_for(llama, "windows", "x86_64").expect("windows asset");
+        let ffmpeg = component("ffmpeg").expect("catalogued");
+        let windows = asset_for(ffmpeg, "windows", "x86_64", Backend::Cpu).expect("windows asset");
         assert!(windows.binaries.iter().all(|name| name.ends_with(".exe")));
-        assert_eq!(windows.files[0].archive, ArchiveKind::Zip);
+        assert_eq!(windows.files[0].archive, ArchiveKind::Raw);
 
-        let macos = asset_for(llama, "macos", "aarch64").expect("macos asset");
+        let macos = asset_for(ffmpeg, "macos", "aarch64", Backend::Metal).expect("macos asset");
         assert!(macos.binaries.iter().all(|name| !name.ends_with(".exe")));
-        assert_eq!(macos.files[0].archive, ArchiveKind::TarGz);
+        assert_eq!(macos.files[0].archive, ArchiveKind::Raw);
     }
 
     #[test]
     fn ffmpeg_ships_two_raw_executables_per_platform() {
         let ffmpeg = component("ffmpeg").expect("ffmpeg is catalogued");
-        let macos = asset_for(ffmpeg, "macos", "aarch64").expect("macos build");
+        let macos = asset_for(ffmpeg, "macos", "aarch64", Backend::Metal).expect("macos build");
         assert_eq!(macos.files.len(), 2, "ffmpeg and ffprobe arrive separately");
         assert!(macos
             .files
@@ -468,12 +583,12 @@ mod tests {
 
     #[test]
     fn the_host_resolves_to_its_own_build() {
-        let (component, asset) = host_asset("llama-cpp").expect("this machine is covered");
-        assert_eq!(component.id, "llama-cpp");
+        let (component, asset) = host_asset("ffmpeg", Backend::Cpu).expect("this machine is covered");
+        assert_eq!(component.id, "ffmpeg");
         assert_eq!(
             asset.platform,
             format!("{}-{}", std::env::consts::OS, std::env::consts::ARCH)
         );
-        assert!(host_asset("does-not-exist").is_err());
+        assert!(host_asset("does-not-exist", Backend::Cpu).is_err());
     }
 }

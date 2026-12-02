@@ -3,22 +3,13 @@ import { formatSrtTime } from "@/lib/format";
 
 export type SrtVariant = "japanese" | "chinese" | "bilingual";
 
-export const srtVariantLabels: Record<SrtVariant, string> = {
-  japanese: "日语原文",
-  chinese: "中文翻译",
-  bilingual: "日中双语",
-};
-
 export const srtFileNames: Record<SrtVariant, string> = {
   japanese: "japanese.srt",
   chinese: "chinese.srt",
   bilingual: "japanese_chinese.srt",
 };
 
-/**
- * Default name for a variant, optionally prefixed for a batch export:
- * `ep01` becomes `ep01.japanese.srt`. An empty prefix keeps the plain name.
- */
+/** Default name for a variant, optionally prefixed for a batch export. */
 export function subtitleFileName(variant: SrtVariant, prefix: string): string {
   const trimmed = prefix.trim();
   return trimmed ? `${trimmed}.${srtFileNames[variant]}` : srtFileNames[variant];
@@ -27,15 +18,19 @@ export function subtitleFileName(variant: SrtVariant, prefix: string): string {
 function cueText(cue: SubtitleCue, variant: SrtVariant): string {
   if (variant === "japanese") return cue.japanese.trim();
   if (variant === "chinese") return cue.chinese.trim();
+  // A cue with only one side still exports that side, without a blank line.
   return [cue.japanese.trim(), cue.chinese.trim()].filter(Boolean).join("\n");
 }
 
 /**
  * Builds an SRT document. Cues with no text for the selected variant are
- * skipped so the numbering stays contiguous, which players like Jellyfin
- * expect.
+ * skipped so the numbering stays contiguous, which players like Jellyfin expect.
  */
-export function buildSrt(cues: SubtitleCue[], variant: SrtVariant, withBom = false): string {
+export function buildSrt(
+  cues: SubtitleCue[],
+  variant: SrtVariant = "japanese",
+  withBom = false,
+): string {
   const blocks: string[] = [];
   let index = 1;
   for (const cue of cues) {
@@ -48,6 +43,25 @@ export function buildSrt(cues: SubtitleCue[], variant: SrtVariant, withBom = fal
   }
   const body = blocks.join("\n\n");
   return withBom ? `\uFEFF${body}\n` : `${body}\n`;
+}
+
+/** Plain text transcript: one recognized Japanese line per cue, in order. */
+export function buildPlainText(cues: SubtitleCue[]): string {
+  return cues
+    .map((cue) => cue.japanese.trim())
+    .filter(Boolean)
+    .join("\n")
+    .concat("\n");
+}
+
+/** Turns the project title into a safe file name stem. */
+export function fileStem(title: string): string {
+  const cleaned = title
+    .trim()
+    .replace(/[\\/:*?"<>|]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  return cleaned || "koesub";
 }
 
 export function downloadTextFile(filename: string, content: string): void {

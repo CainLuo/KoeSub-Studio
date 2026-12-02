@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
-import { AudioLines, FileSearch, FolderOpen, TriangleAlert } from "lucide-react";
+import { useNavigate } from "react-router-dom";
+import { FolderOpen, TriangleAlert } from "lucide-react";
 import { useProjectStore } from "@/store/projectStore";
 import { useAppStore } from "@/store/appStore";
 import { canPickFiles, pickMediaFile } from "@/services/dialogService";
@@ -7,7 +8,6 @@ import { inspectMediaPath } from "@/services/mediaService";
 import { Modal } from "@/components/ui/Modal";
 import { Button } from "@/components/ui/Button";
 import { Field, Input } from "@/components/ui/Field";
-import { Badge } from "@/components/ui/Badge";
 
 /** Paths come from the OS dialog, so both separators must be handled. */
 function inferTitleFromPath(path: string): string {
@@ -16,11 +16,11 @@ function inferTitleFromPath(path: string): string {
 }
 
 export function NewProjectModal({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const addProject = useProjectStore((state) => state.addProject);
+  const navigate = useNavigate();
+  const importProject = useProjectStore((state) => state.importProject);
   const pushToast = useAppStore((state) => state.pushToast);
   const [videoPath, setVideoPath] = useState("");
   const [title, setTitle] = useState("");
-  const [originalTitle, setOriginalTitle] = useState("");
   const [picking, setPicking] = useState(false);
   const [verifying, setVerifying] = useState(false);
   const [pathError, setPathError] = useState<string | null>(null);
@@ -30,7 +30,6 @@ export function NewProjectModal({ open, onClose }: { open: boolean; onClose: () 
     if (!open) return;
     setVideoPath("");
     setTitle("");
-    setOriginalTitle("");
     setPicking(false);
     setVerifying(false);
     setPathError(null);
@@ -47,6 +46,7 @@ export function NewProjectModal({ open, onClose }: { open: boolean; onClose: () 
       const path = await pickMediaFile();
       if (!path) return;
       setVideoPath(path);
+      if (!title) setTitle(inferTitleFromPath(path));
       setPathError(null);
     } catch (error) {
       pushToast({
@@ -59,10 +59,7 @@ export function NewProjectModal({ open, onClose }: { open: boolean; onClose: () 
     }
   };
 
-  /**
-   * A project only stores a reference, so the pick must still point at a file
-   * when it is submitted. The WebView cannot stat paths, hence the round trip.
-   */
+  /** A project stores a reference, so the path must still resolve when submitted. */
   const submit = async () => {
     if (!canSubmit || verifying) return;
     setVerifying(true);
@@ -78,17 +75,18 @@ export function NewProjectModal({ open, onClose }: { open: boolean; onClose: () 
         return;
       }
 
-      addProject({
+      const project = await importProject({
         title: title.trim(),
-        originalTitle: originalTitle.trim() || title.trim(),
+        originalTitle: title.trim(),
         videoPath: videoPath.trim(),
       });
       pushToast({
         tone: "good",
-        title: "项目已创建",
-        description: `${title.trim()} · 音轨检测与流水线将在 Phase 5 接入，当前项目没有音轨与字幕数据。`,
+        title: "视频已导入",
+        description: "下一步点击「开始识别」，提取日语人声并生成字幕。",
       });
       onClose();
+      navigate(`/project/${project.id}`);
     } catch (error) {
       setPathError(error instanceof Error ? error.message : String(error));
     } finally {
@@ -100,30 +98,26 @@ export function NewProjectModal({ open, onClose }: { open: boolean; onClose: () 
     <Modal
       open={open}
       onClose={onClose}
-      title="新建字幕项目"
-      description="导入视频或音频，选择用于识别的日语音轨。音频提取与 VAD 将在后续 Phase 接入。"
-      width="max-w-2xl"
+      title="导入视频"
+      description="只保存文件路径，不复制视频；视频不会离开这台电脑。"
+      width="max-w-xl"
       footer={
         <>
           <Button variant="ghost" onClick={onClose}>取消</Button>
-          <Button
-            variant="primary"
-            onClick={() => void submit()}
-            disabled={!canSubmit || verifying}
-          >
-            {verifying ? "校验中…" : "创建项目"}
+          <Button variant="primary" onClick={() => void submit()} disabled={!canSubmit || verifying}>
+            {verifying ? "校验中…" : "导入"}
           </Button>
         </>
       }
     >
       <div className="space-y-4">
         <Field
-          label="媒体文件"
+          label="视频或音频文件"
           htmlFor="video-path"
           hint={
             desktopPicker
-              ? "通过系统文件选择器选取，只保存路径引用，不复制视频；创建前会校验文件是否存在。FFprobe 音轨检测将在 Phase 5 实现。"
-              : "浏览器预览没有系统文件选择器；请在桌面应用（npm run tauri:dev）中新建项目。"
+              ? "支持 FFmpeg 能解码的常见容器；识别时会提取为 16 kHz 单声道音频。"
+              : "浏览器预览没有系统文件选择器；请在桌面应用中导入。"
           }
         >
           <div className="flex gap-2">
@@ -152,51 +146,14 @@ export function NewProjectModal({ open, onClose }: { open: boolean; onClose: () 
           )}
         </Field>
 
-        <div className="rounded-[9px] border border-line bg-panel-2/60">
-          <div className="flex items-center justify-between border-b border-line px-3 py-2">
-            <div className="flex items-center gap-2 text-[11px] font-medium text-ink-2">
-              <AudioLines size={13} className="text-ink-3" />
-              音轨检测
-            </div>
-            <Badge tone="neutral">NOT_IMPLEMENTED</Badge>
-          </div>
-          <div className="flex items-start gap-2 px-3 py-3 text-[11px] leading-relaxed text-ink-3">
-            <FileSearch size={13} className="mt-px shrink-0" />
-            FFprobe 音轨检测尚未实现（Phase 5）。项目创建后不会包含音轨信息，也不会复制任何示例数据。
-          </div>
-        </div>
-
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <Field
-            label="项目名称"
-            htmlFor="project-title"
-            hint="用于工作台与项目列表显示。"
-          >
-            <Input
-              id="project-title"
-              value={title}
-              onChange={(event) => setTitle(event.target.value)}
-              placeholder="例如：夜明けのオフィス · 第 4 话"
-            />
-          </Field>
-          <Field label="原始标题（可选）" htmlFor="original-title">
-            <Input
-              id="original-title"
-              value={originalTitle}
-              onChange={(event) => setOriginalTitle(event.target.value)}
-              placeholder="夜明けのオフィス 第4話"
-            />
-          </Field>
-        </div>
-
-        {videoPath && !title && (
-          <button
-            onClick={() => setTitle(inferTitleFromPath(videoPath))}
-            className="text-[10.5px] text-accent hover:underline"
-          >
-            根据文件名自动填写项目名称
-          </button>
-        )}
+        <Field label="项目名称" htmlFor="project-title" hint="用于项目列表与导出文件名。">
+          <Input
+            id="project-title"
+            value={title}
+            onChange={(event) => setTitle(event.target.value)}
+            placeholder="例如：夜明けのオフィス 第4話"
+          />
+        </Field>
       </div>
     </Modal>
   );

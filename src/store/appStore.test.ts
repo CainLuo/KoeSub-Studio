@@ -5,14 +5,23 @@ vi.mock("@/services/settingsService", () => ({
   settingsStorage: () => "database",
   loadSettings: vi.fn(),
   saveSettings: vi.fn(),
+  getDefaultModelDirectory: vi.fn(),
 }));
 
-import { defaultSettings } from "@/domain/defaultSettings";
-import { loadSettings, saveSettings } from "@/services/settingsService";
+import {
+  defaultSettings,
+  LEGACY_DEFAULT_MODEL_DIRECTORY,
+} from "@/domain/defaultSettings";
+import {
+  getDefaultModelDirectory,
+  loadSettings,
+  saveSettings,
+} from "@/services/settingsService";
 import { useAppStore } from "@/store/appStore";
 
 const load = vi.mocked(loadSettings);
 const save = vi.mocked(saveSettings);
+const platformDirectory = vi.mocked(getDefaultModelDirectory);
 const pristine = useAppStore.getState();
 
 describe("appStore settings persistence", () => {
@@ -21,6 +30,7 @@ describe("appStore settings persistence", () => {
     useAppStore.setState(pristine, true);
     load.mockReset();
     save.mockReset();
+    platformDirectory.mockReset().mockResolvedValue(null);
     window.localStorage.clear();
   });
 
@@ -37,6 +47,44 @@ describe("appStore settings persistence", () => {
     expect(state.settings.cpuThreads).toBe(defaultSettings.cpuThreads);
     expect(state.settingsError).toBeNull();
     expect(window.localStorage.getItem("koesub.app")).toBeNull();
+  });
+
+  it("uses the platform's absolute model path when nothing was saved", async () => {
+    load.mockResolvedValue({});
+    platformDirectory.mockResolvedValue("/Users/test/KoeSubData/models");
+
+    await useAppStore.getState().hydrate();
+
+    expect(useAppStore.getState().settings.modelDirectory).toBe(
+      "/Users/test/KoeSubData/models",
+    );
+  });
+
+  it("migrates the old shell-only default to the platform path", async () => {
+    vi.useFakeTimers();
+    load.mockResolvedValue({ modelDirectory: LEGACY_DEFAULT_MODEL_DIRECTORY });
+    platformDirectory.mockResolvedValue("/Users/test/KoeSubData/models");
+    save.mockResolvedValue(undefined);
+
+    await useAppStore.getState().hydrate();
+
+    expect(useAppStore.getState().settings.modelDirectory).toBe(
+      "/Users/test/KoeSubData/models",
+    );
+    await vi.advanceTimersByTimeAsync(300);
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(save.mock.calls[0]?.[0]).toMatchObject({
+      modelDirectory: "/Users/test/KoeSubData/models",
+    });
+  });
+
+  it("keeps a saved model path instead of replacing it", async () => {
+    load.mockResolvedValue({ modelDirectory: "D:\\KoeSubData\\models" });
+
+    await useAppStore.getState().hydrate();
+
+    expect(platformDirectory).not.toHaveBeenCalled();
+    expect(useAppStore.getState().settings.modelDirectory).toBe("D:\\KoeSubData\\models");
   });
 
   it("says the read failed and keeps the defaults visible", async () => {

@@ -197,6 +197,22 @@ pub(crate) fn resolve_directory<R: tauri::Runtime>(
     Ok(expanded)
 }
 
+/// The first-run model directory written the way this platform writes paths.
+/// Settings store an absolute path, so Windows gets `C:\Users\…\KoeSubData\models`
+/// instead of a `~` that only Unix shells expand.
+#[tauri::command]
+pub fn default_model_directory<R: tauri::Runtime>(app: AppHandle<R>) -> Result<String, String> {
+    let home = app
+        .path()
+        .home_dir()
+        .map_err(|error| format!("无法定位用户主目录：{error}"))?;
+    Ok(home
+        .join("KoeSubData")
+        .join("models")
+        .to_string_lossy()
+        .into_owned())
+}
+
 pub(crate) fn readable(bytes: u64) -> String {
     const GB: f64 = 1024.0 * 1024.0 * 1024.0;
     const MB: f64 = 1024.0 * 1024.0;
@@ -528,6 +544,24 @@ mod tests {
             error.message.contains("3 个文件"),
             "the message must say how many files: {}",
             error.message
+        );
+    }
+
+    #[test]
+    fn the_default_model_directory_is_absolute_and_named() {
+        let app = crate::mock_app!();
+        let directory = default_model_directory(app.handle().clone()).expect("home directory");
+        let path = std::path::Path::new(&directory);
+        assert!(path.is_absolute(), "{directory} must be absolute");
+        assert_eq!(
+            path.file_name().and_then(|name| name.to_str()),
+            Some("models")
+        );
+        assert_eq!(
+            path.parent()
+                .and_then(|parent| parent.file_name())
+                .and_then(|name| name.to_str()),
+            Some("KoeSubData")
         );
     }
 

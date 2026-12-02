@@ -30,12 +30,14 @@ const component = {
   summary: "本地 GGUF 推理运行时",
   sourceUrl: "https://example.invalid",
   platform: "macos-aarch64",
+  backend: "Metal",
   downloadBytes: 16_960_908,
   platformNote: null,
   status: "not_installed" as const,
   installedPath: null,
   installedBytes: null,
   installedAt: null,
+  managed: true,
 };
 
 const installed = {

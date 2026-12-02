@@ -290,3 +290,63 @@
   11. 命令层测试用 `tauri` 的 `test` feature（只写在 dev-dependencies，不进发布包）：`MockRuntime` + 内存 SQLite 建无窗口 App，直接 `block_on(download_model(...))`，把失败分类、`.part` 保留与 `model_files` 行都变成可断言的事实。代价是 `download_model`、`resolve_directory` 与 `remove_model_files` 泛型到 `R: Runtime`；用 `cargo build --lib` 单独确认发布配置仍编译。当时未引入前端测试框架，该缺口已由 ADR-021 补齐。
 - **影响**：下载需要真实网络；本机到 `huggingface.co` 超时，实际拉取未验证（见 `TEST_REPORT.md` §13）。下载队列、限速、分片并发未实现。
 - **替代方案（未采用）**：`reqwest`（async + tokio，功能过剩）；`tauri-plugin-http`（大文件流经前端，内存与可靠性更差）；shell 调 `curl`（跨平台与错误处理不可控）。
+
+## ADR-028：产品收敛为「本机 whisper.cpp 日语识别」单一链路
+
+- **背景**：项目原有的实验室、原文校对、双语翻译、强制对齐、VAD、仪表盘与演示数据把界面和后端撑得很大，但用户真正需要的只是「下载模型 + 基础环境 → 识别视频里的日语人声 → 转成文字」。与此同时 ASR 本身完全没有适配器，核心功能反而是空的。
+- **决策**：
+  1. 删除实验室、校对、翻译、对齐、VAD、仪表盘、命令面板、播放器、fixtures 与硬件检测；只保留工作台、项目结果、模型、设置四个路由。
+  2. ASR 通过**用户本机安装的 `whisper-cli` 子进程**接入：不新增 Rust 依赖、不链接 C API、不在应用内执行 `brew install`（系统级改动）。检测顺序为应用 runtime 目录 → Homebrew → `/usr/local/bin` → PATH；缺失时给出可复制的安装命令与重新检测按钮，绝不显示为已安装。
+  3. 音频抽取复用已有的 FFmpeg 运行时（16 kHz 单声道 PCM WAV），`runtimes.rs` 删除 llama.cpp，只保留 FFmpeg。
+  4. 模型改为 `ggerganov/whisper.cpp` 的 GGML：turbo Q5_0（默认，574,041,195 B）与 large-v3 Q5_0（1,081,140,203 B）。Kotoba 仓库没有 GGML 权重，已核实后从目录移除。
+  5. `SubtitleCue` 收敛为 id / order / startMs / endMs / japanese；`Project` 去掉 `reviewCount` 与 `audioTracks`。数据库保留旧列不删：迁移历史必须保持可重放，删除列需要重建表且没有收益。
+  6. 旧 ADR（模型实验室、llama.cpp 推理、多模型兼容性体检、双语导出）在与其冲突处由本 ADR 取代；ADR-019（下载器）、ADR-024/025（运行时与镜像）继续有效。
+- **影响**：代码量与界面面积显著下降；识别质量取决于用户安装的 whisper.cpp 版本与所选 GGML 权重。没有 whisper.cpp 的机器只能看到检测结果和安装指引，无法识别。模型哈希只在本地实测后启用下载，因此目录中 `sha256: null` 的变体保持禁用。
+- **替代方案（未采用）**：把 whisper.cpp 作为 vendored C 依赖链接（增加构建复杂度与分发许可负担）；通过 Homebrew 自动安装（未经允许修改用户系统）；继续用 llama.cpp 做翻译（与本轮只做识别的目标无关）。
+
+## ADR-029：恢复本地自动翻译与日中双语校对（补记）
+
+- **背景**：ADR-028 为收敛删除了翻译与校对，但用户随后明确核心链路是「识别日语人声 → 翻译 → 中日双字幕 → 字幕校正」，只保留识别并不完整。
+- **决策**：
+  1. 保留逐条原文校对与日中双语编辑；`SubtitleCue` 恢复 `chinese` 与 `status`。
+  2. 翻译使用本机 `llama-server`（llama.cpp b12843）+ Qwen3-4B Q4_K_M，不接远程翻译 API；每个项目只加载一次模型，8 条一批，要求等长 JSON 数组。
+  3. 任何一批失败或条数不符，整次翻译不写入；成功时只写 `chinese`，不修改日语原文与校对状态，之后仍可人工改。
+  4. 导出保留日中双语 SRT 与 TXT；识别、翻译、校对都只在本机完成。
+- **影响**：需要额外下载约 2.3 GB 的翻译模型；翻译质量与速度取决于本机 CPU。真实翻译尚未在本机实测（见 `TASKS.md`）。
+- **替代方案（未采用）**：远程翻译 API（上传字幕、需要网络与密钥，违背本地优先）；每条字幕单独起一次 llama-server（模型重复加载，慢一个数量级）。
+
+## ADR-030：识别前可选人声加强，默认开启
+
+- **背景**：动画、影视与会议音轨常带背景音乐和环境噪音，直接影响 Whisper 的日语识别；用户要求能在设置里控制，并尽量排除背景音干扰。
+- **决策**：
+  1. `AppSettings` 新增 `vocalEnhancement`（设置以 JSON 保存，无 schema 迁移），默认 `true`；老设置快照缺少该键时按开启处理。
+  2. FFmpeg 提取阶段按声道数处理：≥2 声道先用 `dialoguenhance=original=0.2:enhance=1:voice=2` 提取对白，单声道跳过；随后统一接 `highpass=f=90,lowpass=f=8000,afftdn=nr=18:nf=-30:tn=1,speechnorm=e=6.25:r=0.0001:l=1`。
+  3. 关闭开关时不加任何 `-af`，与原行为一致；识别仍是一次整轨运行，不按 30 秒切片（30 秒是 Whisper 内部窗口）。
+  4. 不引入 ML 源分离、不新增运行时或模型；这意味着与对白同时出现的音乐可能仍有残留，界面与文档不承诺完全消除。
+- **影响**：长音轨多一次滤波开销，但仍在同一次 FFmpeg 提取里完成；对白提取会改变送入 Whisper 的音频，因此默认开启但可关闭对照。
+- **替代方案（未采用）**：Demucs / MDX 等人声分离模型（需额外 Python 或 ONNX 运行时与数百 MB 权重，超出当前核心链路）；`arnndn`（需要额外 RNNoise 模型文件，当前无来源与哈希）；应用层 30 秒切片（引入偏移合并与跨段断句，收益不明确）。
+
+## ADR-031：可选的 HTDemucs 人声分离（ONNX Runtime）
+
+- **背景**：ADR-030 的 FFmpeg 链只能压制噪声和宽声场音乐，无法处理与对白重叠的音乐。用户明确要求提供 ML 人声分离，是否启用由用户决定。
+- **决策**：
+  1. 引入 `stem-splitter-core` 1.2.0（MIT / Apache-2.0，纯 Rust 封装 ONNX Runtime），关闭默认 GPU 特性，只跑 CPU。
+  2. 模型为 `gentij/htdemucs-ort` 的 `htdemucs.ort`（209,884,896 B，SHA-256 `09dc1655…bec729`），作为模型目录的第三类 `separation`，走现有下载器、镜像与哈希校验。
+  3. 设置项 `mlSeparation` 默认关闭。开启后先提取 44.1 kHz 立体声，分离出 vocals，再转 16 kHz 单声道并接降噪链；关闭时完全走原有路径。
+  4. 模型文件由应用下载并校验后，硬链接（跨卷则复制）到 `stem-splitter-core` 的缓存名 `HTDemucs-ORT-<sha8>.ort`；每次使用前再次校验 SHA-256。
+  5. 分离失败不回退到普通音轨，直接报告真实原因并提示关闭 AI 分离；不静默降级。
+- **影响**：新增约 210 MB 模型下载与 ONNX Runtime 动态库，应用体积和构建时间增加；htdemucs 会临时写出四个 44.1 kHz stem，长视频磁盘占用高；分离阶段没有中断 API，取消要等当前分离返回。`stem-splitter-core` 每次运行仍需拉取一份小 manifest，离线时即使模型已缓存也会失败。
+- **替代方案（未采用）**：MDX-Net 63 MB 模型（体积更小，但 Rust 侧没有现成封装，需要自己实现 STFT/iSTFT 与分块）；Python Demucs（引入 Python 运行时，违背单机无额外环境的目标）；`sherpa-onnx` C API（Rust crate 尚未暴露 source separation，需要手写 FFI）。
+
+## ADR-032：三处推理默认走 GPU；macOS 不用 MLX
+
+- **背景**：用户明确表示不接受推理长期占用 CPU（会妨碍同时做别的事），要求识别、翻译与 AI 分离都尽量跑在 GPU 上，并质疑 macOS 是否应该改用 MLX。
+- **决策**：
+  1. **翻译**：`llama-server` 启动参数由 `-ngl 0` 改为 `-ngl 99`，把全部层卸载到 GPU；macOS 的 b12843 构建自带 Metal 后端（`--list-devices` 实测 `MTL0: Apple M2 Pro`）。CPU-only 构建会忽略该参数，因此 Windows / Linux 的 CPU 包行为不变。
+  2. **识别**：`whisper-cli` 本来就不传 `-ng`，默认启用 GPU 后端；本轮不新增参数，只在文档里把事实写清。
+  3. **AI 分离**：`stem-splitter-core` 在 macOS 上编入 `coreml` 特性（`[target.'cfg(target_os = "macos")'.dependencies]`），库按 `CoreML → XNNPACK → CPU` 顺序探测，探测失败会写入 7 天的 EP 健康缓存并回退 CPU，不会让一次分离直接失败。
+  4. **不使用 MLX**：MLX 是 Apple 自有的数组框架，可用的推理实现都在 Python（`mlx-lm`、`mlx-whisper`、`demucs-mlx`）或 Swift（`demucs-mlx-swift`），权重是另一套 safetensors；llama.cpp 没有 MLX 后端。改用 MLX 意味着三个模型各接一套 Python / Swift 运行时与权重格式，与本项目「单个原生二进制的本地工具」边界冲突，而 Metal 已经覆盖同一块 GPU。
+  5. **Windows / Linux 的 GPU 构建暂不加入目录**：官方 b12843 提供 CUDA 12.4 / CUDA 13.5、Vulkan、ROCm、SYCL、OpenVINO 等包，但要按显卡厂商（NVIDIA→CUDA、AMD/Intel→Vulkan）分派，必须先在本机按项目规则实测每个归档的大小与 SHA-256，并在 Windows 实机确认 `llama-server` 能启动；本轮只完成 macOS 与「不宣称未验证」的记录。
+- **影响**：macOS 上三条链路都不再抢 CPU 核；显存 / 统一内存需要容纳 2.3 GB 的 Qwen3-4B 与 210 MB 的 HTDemucs。实测 HTDemucs 走 CoreML 比 4 线程 CPU 略慢（5 秒合成立体声：CoreML 预热后 39.4 秒，CPU 32.4 秒，首次 CoreML 还要 106 秒做模型特化），这是「让出 CPU」的代价，不是速度优化；需要更快时可设 `STEMMER_EP_DISABLE=coreml` 回到 CPU。
+- **Windows / Linux 按需下载（2026-12-01 补记）**：`src-tauri/src/gpu.rs` 按 OS 探测显卡（Windows `Win32_VideoController`、Linux `/sys/class/drm/*/device/vendor` 的 PCI ID、macOS `system_profiler`），优先离散卡：NVIDIA→CUDA，AMD/Intel→Vulkan，无识别卡→CPU 包。`runtimes.rs` 的 `asset_for(component, os, arch, backend)` 会把 GPU 构建当成优化：目录里没有对应 pin 时退到下一级（Vulkan→CPU），所以不会把平台报成「不支持」。Vulkan 包已实测并 pin（39,399,534 B，SHA-256 `36c21a6…826`）；CUDA 包（763 MB）尚未本地量测，NVIDIA 机器暂时走 Vulkan，量测完成后再加。混合卡机器只装一个后端（Vulkan 也能给 NVIDIA 用，必要时用 `-dev` 选卡）；不下载每个卡各一套，避免 800 MB 重复下载与两套引擎。
+- **替代方案（未采用）**：把翻译换成 `mlx-lm`（需 Python 与 MLX 权重）；为 Windows 直接填入 release 页面公布的摘要而不本地实测（违反 §3.1 数据诚实）；用 `-ngl 0` 保持 CPU（正是用户拒绝的行为）。

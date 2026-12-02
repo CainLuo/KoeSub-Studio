@@ -27,7 +27,20 @@ ureq = { version = "2", default-features = false, features = ["tls"] }
 sha2 = "0.10"
 tar = "0.4.46"
 flate2 = "1.1.11"
+# llama.cpp publishes the Windows runtime as a zip, so the installer needs to
+# read one archive format more than the tarballs the other platforms use.
 zip = { version = "4.2.0", default-features = false, features = ["deflate"] }
+# Optional ML vocal separation. Default features are off because they pull in
+# every execution provider; the ONNX runtime downloads its matching prebuilt
+# library at build time.
+stem-splitter-core = { version = "1.2.0", default-features = false }
+directories = "5"
+
+# CoreML is the only GPU backend this app enables. On Apple Silicon the library
+# probes it before XNNPACK and falls back on its own if the model or the machine
+# cannot run it, so a failure is a slower run, not a broken one.
+[target.'cfg(target_os = "macos")'.dependencies]
+stem-splitter-core = { version = "1.2.0", default-features = false, features = ["coreml"] }
 
 [dev-dependencies]
 # Window-less mock runtime, so the command tests can call `download_model`

@@ -36,7 +36,19 @@ function RuntimeRow({ component }: { component: RuntimeComponent }) {
   const remove = useRuntimeStore((state) => state.remove);
 
   const busy = installing === component.id;
+  const managed = component.managed;
   const meta = statusMeta[component.status];
+  // A detected-only runtime (whisper-cli) is never "installed by the app".
+  const statusLabel = managed
+    ? meta.label
+    : component.status === "installed"
+      ? "已检测"
+      : "未找到";
+  const statusTone = managed
+    ? meta.tone
+    : component.status === "installed"
+      ? "good"
+      : "warn";
   const percent =
     busy && progress && progress.total > 0
       ? Math.min(100, Math.round((progress.downloaded / progress.total) * 100))
@@ -49,14 +61,16 @@ function RuntimeRow({ component }: { component: RuntimeComponent }) {
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-[12px] font-medium text-ink">{component.name}</span>
             <span className="font-mono text-[9.5px] text-ink-3">{component.version}</span>
-            <Badge tone={meta.tone} dot>
-              {meta.label}
+            <Badge tone={statusTone} dot>
+              {statusLabel}
             </Badge>
             <Badge tone="neutral">{component.license}</Badge>
+            {!managed && <Badge tone="neutral">系统提供</Badge>}
           </div>
           <p className="mt-1 text-[10.5px] leading-relaxed text-ink-2">{component.summary}</p>
           <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-[9px] text-ink-3">
             {component.platform && <span>{component.platform}</span>}
+            {component.backend && <span>{component.backend}</span>}
             {component.downloadBytes !== null && <span>下载 {formatBytes(component.downloadBytes)}</span>}
             {component.installedBytes !== null && <span>占用 {formatBytes(component.installedBytes)}</span>}
             {component.installedAt && <span>安装于 {formatDateTime(component.installedAt)}</span>}
@@ -77,7 +91,11 @@ function RuntimeRow({ component }: { component: RuntimeComponent }) {
         </div>
 
         <div className="flex shrink-0 items-center gap-1.5">
-          {busy ? (
+          {!managed ? (
+            <Button size="sm" variant="secondary" disabled>
+              系统提供
+            </Button>
+          ) : busy ? (
             <Button size="sm" variant="ghost" onClick={() => void cancel(component.id)}>
               取消
             </Button>
@@ -176,7 +194,7 @@ export function RuntimesPanel() {
       <PanelHeader
         icon={<Boxes size={14} />}
         title="基础运行环境"
-        description="模型权重由你选择；运行时由应用一键下载、校验 SHA-256 并解压到应用数据目录"
+        description="模型之外的全部运行时：FFmpeg 由应用下载、校验并安装；whisper-cli 由系统提供，应用只检测路径与版本"
         actions={
           <Button
             size="xs"

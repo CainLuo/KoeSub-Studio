@@ -1,4 +1,4 @@
-//! SQLite persistence for projects, cues, settings, model files and test runs.
+//! SQLite persistence for projects, cues, settings, model files and runtimes.
 //!
 //! Connections apply `MIGRATIONS` exactly once and record what they applied in
 //! `schema_migrations`; a newer build therefore adds a step instead of
@@ -9,7 +9,6 @@ pub mod model_files;
 pub mod projects;
 pub mod runtimes;
 pub mod settings;
-pub mod test_runs;
 
 use std::path::Path;
 use std::sync::Mutex;

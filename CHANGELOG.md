@@ -2,6 +2,142 @@
 
 所有重要变更记录在此。格式参考 Keep a Changelog，版本遵循语义化版本。
 
+## [Unreleased] — 2026-12-01（三处推理默认走 GPU）
+
+### 变更
+
+- `src-tauri/src/llama.rs`：`llama-server` 由 `-ngl 0`（纯 CPU）改为 `-ngl 99`，翻译全部层卸载到 GPU；macOS b12843 构建自带 Metal，CPU-only 构建会忽略该参数。
+- `src-tauri/Cargo.toml`：macOS 目标为 `stem-splitter-core` 启用 `coreml` 特性，AI 人声分离优先在 GPU 上推理，失败时库自动回退 CPU。
+- 设置页「CPU 线程数」的说明改为「有 GPU 后端时走 GPU，这里限制回退到 CPU 时的线程数」。
+- 新增 `src-tauri/src/gpu.rs`：只回答一个问题——这台机器有没有可用显卡（Windows `Win32_VideoController`、Linux 的 PCI vendor ID）；macOS 恒为 Metal，不做探测。
+- `runtimes.rs` 新增 `Backend`（Any / Metal / Vulkan / Cpu），`asset_for` 按检测到的后端选档（找不到对应档时回退 CPU 档），并为 Windows 加入已量测的 Vulkan 包；`list_runtimes` / `install_runtime` 使用探测结果，设置页显示将安装的后端。一份 Vulkan 包同时覆盖 NVIDIA / AMD / Intel，CUDA 包未量测、目录里没有 pin，因此不按厂商分派。
+- FFmpeg 四个平台的资产标为 `Any`：它不依赖 GPU，检测到任何后端都装同一份已验证文件。
+
+### 验证
+
+- `--list-devices` 实测 `MTL0: Apple M2 Pro (12124 MiB)`，Metal 可用。
+- HTDemucs 5 秒合成立体声：CoreML 被选中（`Execution provider selected: CoreML`），预热后 39.4 秒；同一音轨 CPU 32.4 秒；首次 CoreML 运行 106 秒（含模型特化）。
+- `npx tsc -b`、`npm test`（8 文件 / 56 测试）、`npm run build`（346.97 kB / gzip 108.99 kB）、`cargo test --lib`（76 passed，4 ignored）、`cargo build --lib` 全部通过。
+
+### 未验证 / 限制
+
+- Qwen3-4B 仍未下载，Metal 上的真实翻译速度没有测过，不声称提速。
+- Windows / Linux 的 Vulkan / CPU 包未在实机启动过；CUDA 包（763 MB）未量测，目录里没有它的 pin，NVIDIA 机器安装的是 Vulkan 包。
+- CoreML 在本机比 CPU 慢约 21%（让出 CPU 的代价），可用 `STEMMER_EP_DISABLE=coreml` 回到 CPU。
+
+## [Unreleased] — 2026-12-01（可选 ML 人声分离）
+
+### 新增
+
+- 模型类别 `separation` 与 HTDemucs（`htdemucs.ort`，209,884,896 B，SHA-256 `09dc1655…bec729`）；模型页第三组「人声分离」。
+- 设置 → 识别里的 `mlSeparation` 开关，默认关闭；开启后识别前用 HTDemucs 分离 vocals，再交给 whisper.cpp。
+- `src-tauri/src/separation.rs`：模型缓存准备、SHA-256 复核、44.1 kHz 立体声分离、vocals 转 16 kHz 单声道。
+
+### 变更
+
+- 新增依赖 `stem-splitter-core` 1.2.0（CPU-only）与 `directories` 5；分离模型 210 MB，首次使用前从模型页下载。
+- 识别进度在分离阶段显示「正在用 AI 分离人声（首次加载模型较慢）」。
+
+### 验证
+
+- 独立 5 秒合成音轨：分离成功，debug 耗时 18.1 秒；220 Hz 音乐频段 −23.05 → −71.89 dB。
+- `npx tsc -b`、`npm test`（8 文件 / 56 测试）、`npm run build`（346.91 kB / gzip 108.95 kB）、`cargo test --lib`（76 passed，4 ignored）、`cargo build --lib` 全部通过。
+
+### 限制
+
+- 分离阶段没有取消 API，取消在当前分离返回后生效。
+- `stem-splitter-core` 每次运行拉取一份小 manifest，离线时即使模型已缓存也会失败。
+- 长视频临时写出 4 个 44.1 kHz stem，磁盘占用较大；Windows / Linux 与 Tauri 打包后的 ONNX Runtime 动态库未验证。
+
+## [Unreleased] — 2026-12-01（识别前人声加强）
+
+### 新增
+
+- `AppSettings.vocalEnhancement`（默认开启）：设置 → 识别里的「人声加强」开关。
+- FFmpeg 提取阶段的对白提取与降噪链：≥2 声道用 `dialoguenhance`，之后统一 `highpass` / `lowpass` / `afftdn` / `speechnorm`；单声道跳过对白提取。
+
+### 变更
+
+- 识别进度文案在开关开启时显示「正在提取音轨并加强人声」。
+- 识别仍为一次整轨运行，不引入应用层 30 秒切片。
+
+### 验证
+
+- 合成音轨滤镜链退出码 0；220 Hz 音乐频段 −6.5 dB、440 Hz 对白频段 −3.9 dB。
+- `npx tsc -b`、`npm test`（8 文件 / 56 测试）、`npm run build`、`cargo test --lib`（74 passed，4 ignored）、`cargo build --lib` 全部通过。
+- 未用真实视频对比开关前后的识别结果：Whisper 模型尚未下载。
+
+## [Unreleased] — 2026-12-01（本地自动翻译：llama.cpp + Qwen3-4B）
+
+### 新增
+
+- `src-tauri/src/llama.rs`：复用单个 `llama-server` 会话，模型整项目只加载一次；CPU 路径（`-ngl 0`），非流式 chat completion。
+- `src-tauri/src/translation.rs`：`translation_engine_status` / `translate_project` / `cancel_translation` 与 `translation-progress`；每批 8 条、要求等长 JSON 数组，任何一批失败或数量不符都不写入字幕。
+- 运行时目录恢复 llama.cpp b12843（macOS / Linux tar.gz、Windows zip，四个平台均固定 SHA-256）；模型目录新增 Qwen3-4B Q4_K_M（2,497,280,256 B，SHA-256 `7485fe6f…4fdf5`）。
+- 模型页按「识别模型 / 翻译模型」分组；项目页新增「自动翻译」按钮、真实批次进度与缺失环境提示。
+- 项目页收敛为单条主流程：识别 → 翻译 → 双语编辑 → 校对 → 导出；移除质量面板、筛选、计数、保存指示与导出变体选择，删除 `domain/quality.ts`。
+
+### 变更
+
+- 译文写入 `chinese`，不修改日语原文与校对状态；自动翻译后仍可人工修改。
+- `README.md` / `AGENTS.md` / `docs/PROJECT_SPEC.md` 的范围说明改为包含本地自动翻译。
+
+### 验证
+
+- `npx tsc -b`、`npm test`（8 文件 / 56 测试）、`npm run build`、`cargo test --lib`（73 passed，4 ignored）、`cargo build --lib` 全部通过。
+- 未实测真实翻译：Qwen3-4B 权重尚未下载。
+
+## [Unreleased] — 2026-12-01（恢复原文校对与日中双语字幕）
+
+### 新增
+
+- `SubtitleCue` 恢复 `chinese` 与 `status`；识别产出的字幕为空翻译、`needs_review`，`save_project_cues` 整表回写数据库的 `chinese` / `status` 列。
+- 项目页恢复原文校对与双语编辑：日语原文可改、中文翻译可填、逐条或批量确认、自动保存与保存失败提示。
+- `domain/srt.ts` 恢复 `japanese` / `chinese` / `bilingual` 三种 SRT 变体；TXT 仍输出日语原文。
+- `domain/quality.ts`：空翻译、空原文、时长过短/过长、时间轴重叠、长句检查。
+
+### 变更
+
+- `AGENTS.md`、`README.md`、`docs/PROJECT_SPEC.md` 的范围说明改为保留原文校对与双语字幕；自动翻译仍不在范围内。
+
+### 验证
+
+- `npx tsc -b`、`npm test`（8 文件 / 56 测试）、`npm run build`、`cargo test --lib`（66 passed，4 ignored）、`cargo build --lib` 全部通过。
+
+## [Unreleased] — 2026-12-01（基础运行环境补齐与跨平台模型路径）
+
+### 新增
+
+- 设置 → 基础运行环境新增 whisper.cpp 行：由系统提供、应用只检测 `whisper-cli` 路径与版本；缺失时给出 macOS / Windows / Linux 的安装方式。`RuntimeView` 新增 `managed` 字段，未托管项不出现安装/移除按钮。
+- 命令 `default_model_directory`：按平台返回首次运行的模型目录绝对路径。
+
+### 变更
+
+- 模型目录默认值不再把 `~/KoeSubData/models` 当成 Windows 路径：首次运行使用平台绝对路径（macOS `/Users/…`、Windows `C:\Users\…`）；已保存的旧默认值在启动时迁移一次并写回，用户自定义路径保持不变。
+
+### 验证
+
+- `npx tsc -b`、`npm test`（8 文件 / 53 测试）、`npm run build`、`cargo test --lib`（66 passed，4 ignored）、`cargo build --lib` 全部通过。
+
+## [Unreleased] — 2026-11-30（收敛为单一日语识别链路）
+
+### 新增
+
+- `src-tauri/src/asr.rs`：本机 whisper.cpp 适配器。检测 `whisper-cli`（应用 runtime 目录 → Homebrew → PATH），用应用安装的 FFmpeg 提取 16 kHz 单声道 WAV，按 `-l ja -oj -pp` 运行，解析 `transcription[].offsets`（毫秒），把真实 stderr 百分比作为进度，取消时 `kill` 子进程。
+- 命令 `asr_engine_status` / `transcribe_project` / `cancel_transcription` 与 `transcription-progress` 事件。缺引擎、缺 FFmpeg、缺模型时分别返回原因与下一步，不写入字幕。
+- 前端四个页面：工作台、项目结果、模型、设置；`src/services/asrService.ts`；日语 SRT 与 TXT 导出。
+
+### 变更
+
+- 删除模型实验室、原文校对、双语翻译、强制对齐、VAD、仪表盘、命令面板、播放器、演示数据与硬件检测（Rust 的 `llama.rs`、`gguf.rs`、`lab_commands.rs`、`hardware.rs`、`db/test_runs.rs`）。
+- 模型目录只保留 `ggerganov/whisper.cpp` 的 `ggml-large-v3-turbo-q5_0.bin`（默认）与 `ggml-large-v3-q5_0.bin`；运行时目录只保留 FFmpeg，并删除已无组件使用的 `zip` 归档解压依赖。
+- `SubtitleCue` 收敛为 id / order / startMs / endMs / japanese；`Project` 去掉 `reviewCount` / `audioTracks`；新增识别状态迁移 `mark_running` / `mark_failed` / `finish_transcription`。旧数据库列保留但不再读写。
+
+### 实测
+
+- 26.6 秒日语样本（kotoba-whisper 示例音频）：应用安装的 FFmpeg 提取 WAV，`whisper-cli` 1.9.5 + `ggml-large-v3-turbo-q5_0.bin` 在 M2 Pro 上总耗时 2.1 秒，输出 4 段、offset 单位确认为毫秒。
+- turbo 权重 574,041,195 字节，SHA-256 `394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2`，已写入模型目录并开放下载。
+
 ## [Unreleased] — 2026-11-30（Qwen3-4B 接通本机 llama.cpp 推理）
 
 ### 新增

@@ -65,16 +65,7 @@ pub fn save_project_cues(
             .with_connection(|conn| {
                 let transaction = conn.transaction()?;
                 cues::replace_all(&transaction, &project_id, &cues)?;
-                let review_count = cues
-                    .iter()
-                    .filter(|cue| cue.status == "needs_review")
-                    .count() as i64;
-                projects::update_cue_counts(
-                    &transaction,
-                    &project_id,
-                    cues.len() as i64,
-                    review_count,
-                )?;
+                projects::update_cue_counts(&transaction, &project_id, cues.len() as i64)?;
                 transaction.commit()
             })
             .map_err(write_error)?;

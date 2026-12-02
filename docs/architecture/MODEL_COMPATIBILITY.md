@@ -1,88 +1,38 @@
-# MODEL COMPATIBILITY
+# 模型兼容性
 
-## 1. 原则
+> 2026-12-01。列出当前识别、翻译与可选人声分离真正加载的权重。兼容性结论只写实测事实，不写推测。
 
-1. 兼容性是**实测结果**，不是宣传语。
-2. 未在当前设备验证过的组合一律为 `not_tested`。
-3. 引擎未接入为 `coming_soon`，测试必须失败而不是假通过。
-4. 内存不足为 `insufficient_memory`，不得通过降低量化悄悄「修复」。
-5. 兼容性状态与运行时、量化、设备绑定，不能只按模型名称判断。
-6. 下载与引擎接入是两件事，但两者都必须真实：下载器实现前不得显示进度或「已安装」，引擎实现前不得产出任何指标。
+## 1. 运行时
 
-## 2. 状态枚举
-
-| 状态 | 含义 | UI 呈现 |
-| --- | --- | --- |
-| `supported` | 已在当前设备完成测试并通过 | 绿色 Supported |
-| `supported_cpu` | 仅 CPU 路径验证通过 | 绿色 CPU |
-| `supported_accelerated` | 硬件加速路径验证通过 | 绿色 加速 |
-| `experimental` | 可运行但质量/稳定性未达发布标准 | 琥珀 Experimental |
-| `unsupported` | 已测试但不可用 | 红色 Unsupported |
-| `not_tested` | 尚未在当前设备测试 | 灰色 未测试 |
-| `missing_dependency` | 缺 DLL / dylib / 运行时 | 红色 |
-| `insufficient_memory` | 内存预算不足 | 红色 |
-| `coming_soon` | Adapter 尚未实现 | 灰色 Coming Soon |
-
-## 3. 当前模型目录（兼容性全部未实测）
-
-当前 `src/data/modelCatalog.ts` 中**没有任何兼容性结论**：每个变体都是 `compatibility: "not_tested"`、`installed: false`。只有 Qwen3-4B 的 `engineState` 为 `available`（本机 llama.cpp 的 CPU 推理已接入并实测），其余仍是 `coming_soon`。
-
-| 模型 | 类别 | 架构 | 运行时 | 引擎状态 | 兼容性 |
-| --- | --- | --- | --- | --- | --- |
-| Kotoba Whisper v2.2 | ASR | Whisper large-v3 日语微调 | CPU / Metal / Vulkan | coming_soon | `not_tested` |
-| Qwen3-ASR-1.7B | ASR | Qwen3-Audio | CPU / Metal / Vulkan / DirectML | coming_soon | `not_tested` |
-| Qwen3-ASR-0.6B | ASR | Qwen3-Audio | CPU / Metal / Vulkan | coming_soon | `not_tested` |
-| Qwen3-ForcedAligner-0.6B | Aligner | Qwen3 Forced Alignment | CPU / Metal | coming_soon | `not_tested` |
-| Silero VAD | VAD | Silero VAD v5 | ONNX Runtime / CPU | coming_soon | `not_tested` |
-| Qwen3-4B | LLM（本地） | Dense 4B GGUF | llama.cpp / CPU | available（仅 CPU） | `not_tested` |
-
-来源可信度：
-
-- **已核对**：只有 `Qwen3-4B-Q4_K_M.gguf`（2,497,280,256 字节，完整 LFS SHA-256 `7485fe6f…534fdf5`）。
-- **未核对**：其余变体的文件清单、大小、下载路径与 SHA-256 均未验证，`sha256` 记为 `null`，UI 显示「来源待验证 · 下载已禁用」。
-- Kotoba Whisper 的 ggml 转换产物、Qwen3-ASR 的 int8/int4 量化文件、Silero VAD 的仓库路径都可能不存在或已移动。
-
-**不得**把上表的运行时支持列表当成「当前设备可用」；那是模型设计支持的运行时，不是检测结果。
-
-## 4. 实验室失败矩阵（当前实现）
-
-| 条件 | 结果 | 说明 |
-| --- | --- | --- |
-| 兼容性体检（桌面） | `passed` 或 `failed`，记录 `inspection` | 逐项检查安装记录 / 文件 / GGUF 头部 / 量化 / 内存 / 后端；「推理运行时」按家族与 llama.cpp 安装状态判定（Qwen3 + `llama-server` 在盘上即通过，并注明体检不加载模型）。指标全为 `null` |
-| 兼容性体检（浏览器预览） | `LabDesktopRequiredError` | 读不到模型文件与数据库，不产出记录 |
-| 推理测试 · Qwen3-4B（桌面） | `passed`，记录 `engine` | 启动 `llama-server` 真实生成，写入实测 `loadMs` / `firstTokenMs` / `totalMs` / `peakMemoryMb` 与译文 |
-| 推理测试 · 其它模型 | 失败，不写记录 | `Missing runtime dependency: 本版本没有 X 的推理适配器`，不产生指标 |
-| 推理测试 · 模型或运行时缺失 | 失败，不写记录 | `Missing model file` / 运行时缺失的原因与安装位置 |
-| 变体未安装 | 体检失败 | 日志与 `errorSummary` 说明先到模型中心下载 |
-| 用户取消 | 取消 | 不生成 `TestRun`，不写历史；正在生成的请求只能靠超时结束 |
-
-体检记录写得进历史，是因为每一项都是真实观察（`model_files` 行、磁盘元数据、GGUF 头部字节、`sysinfo` 内存）；它**不**声称模型能推理，界面按 `dataSource` 显示「文件体检」。推理记录只有在引擎确实生成完文本时才写入，界面显示「真实推理」。
-
-以下后缀现在的触发条件：
-
-| errorSummary 前缀 | 触发条件 |
+| 项目 | 事实 |
 | --- | --- |
-| `Runtime mismatch:` | 运行时不在变体 `runtimes` 中 |
-| `Missing model file:` | 变体未安装 |
-| `Missing runtime dependency:` | 家族没有适配器（ASR / 对齐 / VAD / Whisper），或 llama.cpp 未安装、`llama-server` 丢失 |
+| 引擎 | 用户本机安装的 `whisper-cli`（应用不链接、不分发） |
+| 检测顺序 | 应用 runtime 目录 → `/opt/homebrew/bin` → `/usr/local/bin` → PATH |
+| 实测版本 | whisper.cpp 1.9.5（Homebrew），macOS 27.2.1 / Apple M2 Pro / arm64 |
+| 音频输入 | 应用安装的 FFmpeg 提取的 16 kHz 单声道 PCM WAV |
+| 语言 | 固定 `-l ja` |
 
-## 5. 平台可用性
+## 2. 模型
 
-`src/features/lab/labConfig.ts` 的 `platformRuntimeAvailability` 目前只把 CPU 标为可用：
+| 模型 | 文件 | 大小（字节） | SHA-256 | 状态 |
+| --- | --- | --- | --- | --- |
+| Whisper large-v3-turbo | `ggml-large-v3-turbo-q5_0.bin` | 574,041,195 | `394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2` | 已实测；默认 |
+| Whisper large-v3 | `ggml-large-v3-q5_0.bin` | 1,081,140,203 | 待实测 | 下载暂禁用 |
+| HTDemucs（AI 人声分离） | `htdemucs.ort` | 209,884,896 | `09dc165512d8ef7480bcb2cacea9dda82d571f8dbf421d8c44a2ca5568bec729` | 已实测分离；可选 |
 
-- 所有平台：`cpu` 可用。
-- `metal` / `mlx` / `coreml` / `onnxruntime`：没有可用的推理运行时，界面显示「推理运行时未接入」。
-- `vulkan` / `cuda` / `directml`：同上，仅保留平台说明。
+来源：Whisper `https://huggingface.co/ggerganov/whisper.cpp`；HTDemucs `https://huggingface.co/gentij/htdemucs-ort`（`hf-mirror.com` 只作为传输镜像，校验值相同）。
 
-设备档案（`get_hardware_profile`，ADR-016）会实测操作系统、CPU、内存与 GPU，并在 macOS 上报告平台是否提供 Metal。这属于**平台能力**，不等于推理后端可用：模型中心顶部「可用运行时」仍只显示 CPU，直到 Phase 4 有真实引擎并由实测结果驱动这张表。
+## 3. 实测记录
 
-不存在「远程 API」后端：本项目不使用远程 LLM 或 API Key（ADR-014）。
+- 样本：`kotoba-tech/kotoba-whisper-v2.2` 的 `sample_audio/sample_diarization_japanese.mp3`，26.644898 秒。
+- 命令：`whisper-cli -m ggml-large-v3-turbo-q5_0.bin -f sample.wav -l ja -oj -of out -pp -t 8`。
+- 结果：4 段日语字幕，`total time = 2115.35 ms`（含 Metal 后端），offset 为毫秒。
+- 该记录只证明这一个文件、这一台机器、这一个版本可以运行；不代表其他平台或量化版本的兼容性。
 
-## 6. 真实测试接入要求（Phase 4）
+## 4. 未验证
 
-1. 测试前校验文件存在性与 SHA-256；`sha256` 为 `null` 的变体禁止进入测试。
-2. 记录加载时间、首 token、总耗时、RTF、峰值内存、设备标签。
-3. 有参考文本时计算 CER / WER；无参考文本时保持 `null`。
-4. 失败必须返回结构化错误码与用户可执行的建议。
-5. 测试记录写入 SQLite，字段与 `TestRun` 一致。
-6. 推理结果 `dataSource: "engine"`，UI 显示「真实推理」；体检结果保持 `inspection`，两者不可混用（ADR-022）。
+- large-v3 Q5_0 的下载与识别。
+- Windows / Linux 上的 whisper-cli 构建与 GPU 后端。
+- 长视频（>1 小时）、多声道、强背景音乐与多人重叠对白的识别质量。
+- Windows / Linux 上的 ONNX Runtime 动态库与 HTDemucs 推理。
+- AI 分离后的识别准确率提升（尚未用 Whisper 模型做对照）。

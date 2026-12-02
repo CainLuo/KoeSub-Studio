@@ -25,10 +25,15 @@ export async function saveSubtitleFile(
     return { mode: "download" };
   }
 
+  const extension = fileName.split(".").pop()?.toLowerCase() === "txt" ? "txt" : "srt";
   const path = await save({
-    title: "保存字幕",
+    title: "保存识别结果",
     defaultPath: fileName,
-    filters: [{ name: "SRT 字幕", extensions: ["srt"] }],
+    filters: [
+      extension === "txt"
+        ? { name: "纯文本", extensions: ["txt"] }
+        : { name: "SRT 字幕", extensions: ["srt"] },
+    ],
   });
   if (typeof path !== "string" || path.trim().length === 0) {
     return { mode: "cancelled" };

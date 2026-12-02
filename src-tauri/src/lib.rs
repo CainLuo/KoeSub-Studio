@@ -1,28 +1,26 @@
 use serde::Serialize;
 use tauri::Manager;
 
+mod asr;
 mod db;
 mod downloads;
 mod export_commands;
-mod gguf;
-mod hardware;
-mod lab_commands;
+mod gpu;
 mod llama;
 mod media;
 mod model_commands;
 mod project_commands;
 mod runtime_commands;
 mod runtimes;
+mod separation;
 mod settings_commands;
+mod translation;
 
 /// Loopback HTTP server and fixtures used only by the test suites.
 #[cfg(test)]
 mod test_support;
 
 /// Compile-time build facts exposed to the UI.
-///
-/// Deliberately limited to information the binary can report without extra
-/// dependencies. CPU/GPU/memory probing lives in `hardware`.
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BuildInfo {
@@ -46,25 +44,6 @@ fn get_build_info() -> BuildInfo {
             .unwrap_or(1),
         debug_build: cfg!(debug_assertions),
     }
-}
-
-/// Real device probing: OS, CPU, memory and GPU are read from this machine.
-/// Nothing is inferred — unsupported fields stay `null` for the UI to render
-/// as 「未检测」.
-#[tauri::command]
-fn get_hardware_profile() -> hardware::HardwareProfile {
-    let profile = hardware::detect();
-    tracing::info!(
-        os = ?profile.os_name,
-        os_version = ?profile.os_version,
-        cpu = ?profile.cpu_model,
-        cores = profile.cpu_cores,
-        memory_gb = profile.memory_gb,
-        gpu = ?profile.gpu_model,
-        acceleration = ?profile.acceleration,
-        "hardware profile detected"
-    );
-    profile
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -91,6 +70,11 @@ pub fn run() {
         // Same for runtime installs: one click, and a cancel that actually
         // stops the running download.
         .manage(runtime_commands::RuntimeRegistry::default())
+        // Tracks in-flight transcription runs so cancel can stop whisper.cpp.
+        .manage(asr::TranscriptionRegistry::default())
+        // Tracks in-flight translations so cancel can stop between batches and
+        // one project cannot be translated twice at once.
+        .manage(translation::TranslationRegistry::default())
         .setup(|app| {
             // The database is opened once per launch. A failure is recorded and
             // surfaced to the UI instead of blocking startup or faking writes.
@@ -119,7 +103,6 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             get_build_info,
-            get_hardware_profile,
             project_commands::list_projects,
             project_commands::create_project,
             project_commands::load_project_cues,
@@ -127,14 +110,17 @@ pub fn run() {
             settings_commands::load_settings,
             settings_commands::save_settings,
             media::inspect_media_path,
+            model_commands::default_model_directory,
             model_commands::download_model,
             model_commands::cancel_download,
             model_commands::list_model_files,
             model_commands::remove_model_files,
-            lab_commands::run_compatibility_test,
-            lab_commands::run_inference_test,
-            lab_commands::list_test_runs,
-            lab_commands::clear_test_runs,
+            asr::asr_engine_status,
+            asr::transcribe_project,
+            asr::cancel_transcription,
+            translation::translation_engine_status,
+            translation::translate_project,
+            translation::cancel_translation,
             export_commands::write_subtitle_file,
             export_commands::plan_subtitle_export,
             export_commands::export_subtitles,

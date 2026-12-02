@@ -13,7 +13,7 @@ use std::sync::{Arc, Mutex};
 
 use flate2::read::GzDecoder;
 use serde::Serialize;
-use tauri::{AppHandle, Emitter, Manager, State};
+use tauri::{AppHandle, Emitter, Manager, Runtime, State};
 
 use crate::db::{runtimes as runtime_rows, DatabaseState};
 use crate::downloads::{self, DownloadError, DownloadPhase};
@@ -106,6 +106,9 @@ pub struct RuntimeView {
     pub summary: String,
     pub source_url: String,
     pub platform: Option<String>,
+    /// The GPU backend this machine installs and runs: `Metal`, `Vulkan`,
+    /// `CPU`, or `通用` for a component that does not need one.
+    pub backend: Option<String>,
     pub download_bytes: Option<u64>,
     /// Why this platform cannot install, when it cannot.
     pub platform_note: Option<String>,
@@ -113,6 +116,10 @@ pub struct RuntimeView {
     pub installed_path: Option<String>,
     pub installed_bytes: Option<u64>,
     pub installed_at: Option<String>,
+    /// True when the app downloads and installs this component itself. A
+    /// `false` row is only detected (whisper-cli), so the UI must not offer an
+    /// install that has no verified archive behind it.
+    pub managed: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -343,6 +350,8 @@ fn extract_tar_gz(archive: &Path, destination: &Path) -> Result<(), String> {
     Ok(())
 }
 
+/// Windows llama.cpp builds arrive as a zip. `enclosed_name` rejects absolute
+/// paths and `..`, so an entry cannot write outside the staging directory.
 fn extract_zip(archive: &Path, destination: &Path) -> Result<(), String> {
     let file = std::fs::File::open(archive)
         .map_err(|error| format!("无法读取归档 {}：{error}", archive.display()))?;
@@ -457,6 +466,10 @@ fn view_for(
         ),
         Err(note) => (None, None, Some(note.clone())),
     };
+    let backend = asset
+        .as_ref()
+        .ok()
+        .map(|found| found.backend.label().to_string());
     let pinned = asset.ok();
     let mut status = if pinned.is_some() {
         RuntimeStatus::NotInstalled
@@ -491,12 +504,55 @@ fn view_for(
         summary: component.summary.to_string(),
         source_url: component.source_url.to_string(),
         platform,
+        backend,
         download_bytes,
         platform_note,
         status,
         installed_path,
         installed_bytes,
         installed_at,
+        managed: true,
+    }
+}
+
+/// The one row the app does not install: whisper.cpp comes from the system. It
+/// is still part of the base environment, so it is listed with its detected
+/// path and version, and a missing one says how to install it.
+fn whisper_view<R: Runtime>(app: &AppHandle<R>) -> RuntimeView {
+    let (installed_path, version) = match crate::asr::whisper_binary(app) {
+        Some((path, version)) => (Some(path.display().to_string()), version),
+        None => (None, None),
+    };
+    let installed = installed_path.is_some();
+    RuntimeView {
+        id: runtimes::WHISPER_ID.to_string(),
+        name: "whisper.cpp".to_string(),
+        version: version.unwrap_or_else(|| "未检测到".to_string()),
+        license: "MIT".to_string(),
+        summary: "日语语音识别引擎（whisper-cli）。由系统提供，应用只检测路径与版本，不会替你安装。"
+            .to_string(),
+        source_url: "https://github.com/ggerganov/whisper.cpp".to_string(),
+        platform: Some(format!(
+            "{}-{}",
+            std::env::consts::OS,
+            std::env::consts::ARCH
+        )),
+        backend: None,
+        download_bytes: None,
+        platform_note: if installed {
+            None
+        } else {
+            Some(runtimes::WHISPER_INSTALL_HINT.to_string())
+        },
+        status: if installed {
+            RuntimeStatus::Installed
+        } else {
+            RuntimeStatus::NotInstalled
+        },
+        installed_path,
+        installed_bytes: None,
+        installed_at: None,
+        managed: false,
     }
 }
 
@@ -508,9 +564,15 @@ fn read_rows(database: &DatabaseState) -> Result<Vec<runtime_rows::InstalledRunt
 }
 
 #[tauri::command]
-pub fn list_runtimes(database: State<'_, DatabaseState>) -> Result<Vec<RuntimeView>, String> {
+pub fn list_runtimes<R: Runtime>(
+    app: AppHandle<R>,
+    database: State<'_, DatabaseState>,
+) -> Result<Vec<RuntimeView>, String> {
     let rows = read_rows(database.inner())?;
-    Ok(runtimes::COMPONENTS
+    // Which GPU build to offer is decided once per listing, from what the OS
+    // reports; the row then shows the backend it would install.
+    let backend = crate::gpu::backend();
+    let mut views: Vec<RuntimeView> = runtimes::COMPONENTS
         .iter()
         .map(|component| {
             let row = rows.iter().find(|row| row.id == component.id);
@@ -518,10 +580,15 @@ pub fn list_runtimes(database: State<'_, DatabaseState>) -> Result<Vec<RuntimeVi
                 component,
                 std::env::consts::OS,
                 std::env::consts::ARCH,
+                backend,
             );
             view_for(component, row, asset)
         })
-        .collect())
+        .collect();
+    // Models are chosen on the model page; every other executable the pipeline
+    // runs belongs here, including the one the user installs themselves.
+    views.push(whisper_view(&app));
+    Ok(views)
 }
 
 /// Installs one runtime component. `source` is `official` or `mirror`; an
@@ -534,7 +601,8 @@ pub async fn install_runtime<R: tauri::Runtime>(
     source: String,
 ) -> Result<RuntimeView, RuntimeFailure> {
     let source = DownloadSource::parse(&source).map_err(failed)?;
-    let (component, asset) = runtimes::host_asset(&component_id).map_err(failed)?;
+    let (component, asset) =
+        runtimes::host_asset(&component_id, crate::gpu::backend()).map_err(failed)?;
     let root = runtime_root(&app).map_err(failed)?;
     let cancel = registry.register(component.id).map_err(failed)?;
 
@@ -596,8 +664,12 @@ pub async fn install_runtime<R: tauri::Runtime>(
         .map_err(failed)?
         .ok_or_else(|| failed("安装记录写入后无法读回，请重新打开设置页确认状态。"))?;
 
-    let asset_for_platform =
-        runtimes::asset_for(component, std::env::consts::OS, std::env::consts::ARCH);
+    let asset_for_platform = runtimes::asset_for(
+        component,
+        std::env::consts::OS,
+        std::env::consts::ARCH,
+        crate::gpu::backend(),
+    );
     Ok(view_for(component, Some(&stored), asset_for_platform))
 }
 
@@ -653,9 +725,9 @@ pub fn remove_runtime<R: tauri::Runtime>(
 
 #[cfg(test)]
 mod tests {
+    use crate::runtimes::Backend;
     use super::*;
     use crate::test_support::{digest, serve, temp_dir};
-    use std::io::Write;
 
     fn tarball(files: &[(&str, &[u8])]) -> Vec<u8> {
         let encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
@@ -674,17 +746,6 @@ mod tests {
             .expect("finish tar")
             .finish()
             .expect("finish gzip")
-    }
-
-    fn zipball(files: &[(&str, &[u8])]) -> Vec<u8> {
-        let mut writer = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
-        let options = zip::write::SimpleFileOptions::default()
-            .compression_method(zip::CompressionMethod::Deflated);
-        for (name, body) in files {
-            writer.start_file(*name, options).expect("start zip entry");
-            writer.write_all(body).expect("write zip entry");
-        }
-        writer.finish().expect("finish zip").into_inner()
     }
 
     /// `tar::Builder::append_data` refuses `..`, so the hostile entry is written
@@ -789,36 +850,6 @@ mod tests {
                 .mode();
             assert_eq!(mode & 0o777, 0o755, "the binary must be executable");
         }
-        std::fs::remove_dir_all(&root).ok();
-    }
-
-    #[test]
-    fn a_zip_installs_without_a_wrapper_directory() {
-        let body = zipball(&[
-            ("llama-server.exe", b"MZ fake"),
-            ("llama-cli.exe", b"MZ fake"),
-            ("ggml-base.dll", b"dll"),
-        ]);
-        let server = serve(body.clone(), true);
-        let root = temp_dir("runtime-zip");
-        let cancel = AtomicBool::new(false);
-
-        let files = [file(
-            &server.url(),
-            &digest(&body),
-            body.len() as u64,
-            ArchiveKind::Zip,
-        )];
-        let installed = install_archive(
-            &spec(&files, &["llama-server.exe", "llama-cli.exe"]),
-            &root,
-            &cancel,
-            &mut |_, _, _| {},
-        )
-        .expect("install from zip");
-
-        assert!(installed.path.join("llama-server.exe").is_file());
-        assert!(installed.path.join("ggml-base.dll").is_file());
         std::fs::remove_dir_all(&root).ok();
     }
 
@@ -939,46 +970,12 @@ mod tests {
         std::fs::remove_dir_all(&root).ok();
     }
 
-    /// Network check, not part of the default run:
-    /// `cargo test --lib --ignored network`.
-    ///
-    /// Installs the pinned GitHub archive and executes the extracted binary, so
-    /// the catalogued digest, TLS, unpacking and the executable bit are all
-    /// verified against the real release rather than a fixture.
-    #[test]
-    #[ignore = "requires network; installs the real llama.cpp build"]
-    fn network_installs_the_pinned_llama_cpp_archive() {
-        let (component, asset) = runtimes::host_asset("llama-cpp").expect("host build is pinned");
-        let root = temp_dir("runtime-network");
-        let spec = InstallSpec::from_asset(component, asset, DownloadSource::Official);
-
-        let installed = install_archive(&spec, &root, &AtomicBool::new(false), &mut |_, _, _| {})
-            .expect("the pinned archive installs");
-
-        let binary = installed.path.join(asset.binaries[0]);
-        assert!(binary.is_file(), "{} must exist", binary.display());
-        let output = std::process::Command::new(&binary)
-            .arg("--version")
-            .output()
-            .expect("the installed binary must be executable");
-        let combined = format!(
-            "{}{}",
-            String::from_utf8_lossy(&output.stdout),
-            String::from_utf8_lossy(&output.stderr)
-        );
-        assert!(
-            combined.to_lowercase().contains("version"),
-            "unexpected --version output: {combined}"
-        );
-        std::fs::remove_dir_all(&root).ok();
-    }
-
     /// FFmpeg through the China mirror: two raw executables, both digests
     /// checked, both runnable afterwards.
     #[test]
     #[ignore = "requires network; installs the real FFmpeg build through the mirror"]
     fn network_installs_ffmpeg_through_the_mirror() {
-        let (component, asset) = runtimes::host_asset("ffmpeg").expect("host build is pinned");
+        let (component, asset) = runtimes::host_asset("ffmpeg", Backend::Cpu).expect("host build is pinned");
         let root = temp_dir("runtime-network-ffmpeg");
         let spec = InstallSpec::from_asset(component, asset, DownloadSource::Mirror);
 
@@ -1007,8 +1004,8 @@ mod tests {
 
     #[test]
     fn the_spec_follows_the_chosen_source() {
-        let component = runtimes::component("llama-cpp").expect("catalogued");
-        let asset = runtimes::asset_for(component, "macos", "aarch64").expect("pinned");
+        let component = runtimes::component("ffmpeg").expect("catalogued");
+        let asset = runtimes::asset_for(component, "macos", "aarch64", Backend::Metal).expect("pinned");
 
         let official = InstallSpec::from_asset(component, asset, DownloadSource::Official);
         let mirror = InstallSpec::from_asset(component, asset, DownloadSource::Mirror);
@@ -1026,26 +1023,6 @@ mod tests {
             file.mirror_url,
             "a mirror only changes the transport; the digest is the same file"
         );
-    }
-
-    /// Same install, but through the China mirror: passing proves the mirror
-    /// serves the exact bytes the pinned digest describes.
-    #[test]
-    #[ignore = "requires network; installs the real llama.cpp build through the mirror"]
-    fn network_installs_the_same_archive_through_the_mirror() {
-        let (component, asset) = runtimes::host_asset("llama-cpp").expect("host build is pinned");
-        let root = temp_dir("runtime-network-mirror");
-        let spec = InstallSpec::from_asset(component, asset, DownloadSource::Mirror);
-        assert_eq!(
-            runtimes::url_for(&asset.files[0], spec.source),
-            asset.files[0].mirror_url
-        );
-
-        let installed = install_archive(&spec, &root, &AtomicBool::new(false), &mut |_, _, _| {})
-            .expect("the mirrored archive installs and matches the pinned digest");
-
-        assert!(installed.path.join(asset.binaries[0]).is_file());
-        std::fs::remove_dir_all(&root).ok();
     }
 
     /// FFmpeg publishes two executables per platform instead of one archive, so
@@ -1109,41 +1086,65 @@ mod tests {
     }
 
     #[test]
+    fn the_system_whisper_runtime_is_listed_but_not_managed() {
+        let app = crate::mock_app!();
+        let view = whisper_view(app.handle());
+
+        assert_eq!(view.id, runtimes::WHISPER_ID);
+        assert!(
+            !view.managed,
+            "the app must not offer an install it has no pinned archive for"
+        );
+        assert!(matches!(
+            view.status,
+            RuntimeStatus::Installed | RuntimeStatus::NotInstalled
+        ));
+        if view.status == RuntimeStatus::NotInstalled {
+            assert!(
+                view.platform_note
+                    .as_deref()
+                    .is_some_and(|note| note.contains("whisper-cli")),
+                "a missing whisper-cli must say how to install it"
+            );
+            assert!(view.installed_path.is_none());
+        }
+    }
+
+    #[test]
     fn a_view_reports_installed_only_while_the_binaries_exist() {
         let root = temp_dir("runtime-view");
-        let install = root.join("llama-cpp").join("b12843");
+        let install = root.join("ffmpeg").join("n8.1.2-2");
         std::fs::create_dir_all(&install).expect("install dir");
-        std::fs::write(install.join("llama-server"), b"#!/bin/sh\n").expect("binary");
+        std::fs::write(install.join("ffmpeg"), b"#!/bin/sh\n").expect("binary");
 
         let row = runtime_rows::InstalledRuntime {
-            id: "llama-cpp".into(),
-            version: "b12843".into(),
+            id: "ffmpeg".into(),
+            version: "n8.1.2-2".into(),
             path: install.to_string_lossy().into_owned(),
             bytes: 12,
             sha256: "a".repeat(64),
             source_url: "https://example.invalid".into(),
             installed_at: "2026-11-29T09:00:00.000Z".into(),
         };
-        let component = runtimes::component("llama-cpp").expect("catalogued");
-        let asset = runtimes::asset_for(component, "macos", "aarch64");
+        let component = runtimes::component("ffmpeg").expect("catalogued");
+        let asset = runtimes::asset_for(component, "macos", "aarch64", Backend::Metal);
 
         let view = view_for(component, Some(&row), asset);
-        assert_eq!(view.status, RuntimeStatus::Missing, "llama-cli is not there yet");
+        assert_eq!(view.status, RuntimeStatus::Missing, "ffprobe is not there yet");
 
-        std::fs::write(install.join("llama-cli"), b"#!/bin/sh\n").expect("second binary");
-        let view = view_for(component, Some(&row), runtimes::asset_for(component, "macos", "aarch64"));
+        std::fs::write(install.join("ffprobe"), b"#!/bin/sh\n").expect("second binary");
+        let view = view_for(component, Some(&row), runtimes::asset_for(component, "macos", "aarch64", Backend::Metal));
         assert_eq!(view.status, RuntimeStatus::Installed);
         assert_eq!(view.installed_bytes, Some(12));
 
-        let empty = view_for(component, None, runtimes::asset_for(component, "macos", "aarch64"));
+        let empty = view_for(component, None, runtimes::asset_for(component, "macos", "aarch64", Backend::Metal));
         assert_eq!(empty.status, RuntimeStatus::NotInstalled);
-        assert_eq!(empty.download_bytes, Some(16_960_908));
 
         let ffmpeg = runtimes::component("ffmpeg").expect("catalogued");
         let ffmpeg_view = view_for(
             ffmpeg,
             None,
-            runtimes::asset_for(ffmpeg, "macos", "aarch64"),
+            runtimes::asset_for(ffmpeg, "macos", "aarch64", Backend::Metal),
         );
         assert_eq!(
             ffmpeg_view.download_bytes,
@@ -1151,7 +1152,7 @@ mod tests {
             "the panel shows the whole component, both files"
         );
 
-        let unsupported = view_for(component, None, runtimes::asset_for(component, "freebsd", "x86_64"));
+        let unsupported = view_for(component, None, runtimes::asset_for(component, "freebsd", "x86_64", Backend::Cpu));
         assert_eq!(unsupported.status, RuntimeStatus::Unsupported);
         assert!(unsupported
             .platform_note

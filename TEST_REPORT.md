@@ -1,5 +1,215 @@
 # TEST REPORT
 
+## 2026-12-02 — GPU 改动复审（简化后重跑最低验证）
+
+复审范围：`gpu.rs`、`runtimes.rs` 的 `Backend` / `asset_for`、`runtime_commands.rs` 的后端字段、`llama.rs` 的 `-ngl`、`separation.rs` 的模型准备、`Cargo.toml` 的 coreml 特性。
+
+简化内容：
+
+- 删除 `Backend::Cuda`：目录里只有 macOS Metal、Windows Vulkan / CPU、Linux CPU 的 pin，CUDA 分支永远走 fallback，属于不可达代码。
+- `asset_for` 由候选链 `[backend, Vulkan, Cpu]` 改为「按后端查档，查不到回退 CPU 档」。
+- macOS 不再调用 `system_profiler` 解析显卡：平台本身就决定 Metal，原先的探测结果从未被读取；`GpuInfo` / `Vendor` 收成布尔判断。
+- `separation.rs` 不再复制 `sha256_file`，改用 `downloads::sha256_file`。
+
+| 命令 | 结果 |
+| --- | --- |
+| `npx tsc -b` | 退出码 0 |
+| `npm test` | 8 文件 / **56 passed** |
+| `npm run build` | 退出码 0（`index-DECRGYkg.js` 347.02 kB / gzip 109.00 kB） |
+| `cargo test --lib` | **83 passed / 4 ignored**（`gpu` 4 项，`runtimes` 含 CPU 回退档 1 项） |
+| `cargo build --lib` | 退出码 0，0 warning |
+
+未验证：Windows / Linux 实机（按用户指示本轮不碰）；桌面壳内点击走查仍未做。
+
+## 2026-12-02 — macOS 端 GPU 实测：识别与翻译
+
+环境：macOS 27.2.1 / Apple M2 Pro / 16 GB / arm64。运行时全部是本机应用目录里的：`runtimes/llama-cpp/b12843`、`runtimes/ffmpeg/n8.1.2-2`；识别用系统 `whisper-cli`（`/opt/homebrew/bin/whisper-cli`）。
+
+### 权重：本机下载后实测
+
+| 文件 | 大小 | SHA-256（实测） | 与 `modelCatalog.ts` 一致 |
+| --- | --- | --- | --- |
+| `ggml-large-v3-turbo-q5_0.bin` | 574,041,195 | `394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2` | 是 |
+| `Qwen3-4B-Q4_K_M.gguf` | 2,497,280,256 | `7485fe6f11af29433bc51cab58009521f205840f5b4ae3a32fa7f92e8534fdf5` | 是 |
+
+### 识别：`whisper-cli` 走 Metal
+
+音频：`say -v Kyoko` 合成 8.5 秒日语四句，FFmpeg 转 16 kHz 单声道。参数与 `asr.rs` 一致：`-m <ggml> -f <wav> -l ja -oj -of <base> -pp -t 4`。
+
+| 运行 | 后端 | encode time | total time |
+| --- | --- | --- | --- |
+| 默认（应用不传 `-ng`） | Metal | 793.8 ms | 1.32 s |
+| 加 `-ng` | CPU（4 线程） | 8,493.1 ms | 9.57 s |
+
+- 后端证据：`ggml_metal_library_init: using embedded metal library`，输出 JSON 的 `systeminfo` 带 `MTL : EMBED_LIBRARY = 1`；`-ng` 运行没有这些行，encode 慢 10.7 倍。
+- 识别结果 3 段，偏移为毫秒（`0–1100`、`1560–6240`、`6580–8520`），文本与合成句子一致（`九時` 归一成 `9時`）。
+
+### 翻译：`llama-server` b12843 + Qwen3-4B
+
+参数与 `llama.rs` 完全相同：`-m <gguf> -c 4096 -t 4 -ngl <99|0> -np 1 --no-warmup --host 127.0.0.1`。请求用 `translation.rs` 的同一段提示词 + 8 条日语字幕，`temperature 0.2`、`max_tokens 1024`、`chat_template_kwargs.enable_thinking=false`，每个 `-ngl` 各自启动独立进程（第二轮曾因端口未释放打到同一进程，已修正后重跑）。
+
+| `-ngl` | 层卸载（日志实测） | prompt eval | 生成 | 整批耗时 | JSON 解析 |
+| --- | --- | --- | --- | --- | --- |
+| 99 | `offloaded 37/37 layers to GPU`，37 层逐条 `assigned to device MTL0` | 186 tok / 380 ms = **489.0 tok/s** | 76 tok / 1586 ms = **47.3 tok/s** | **1.98 s** | 8/8 |
+| 0 | `offloaded 0/37 layers to GPU` | 186 tok / 2254 ms = 82.5 tok/s | 78 tok / 2960 ms = 26.0 tok/s | 5.23 s | 8/8 |
+
+两次都返回等长 JSON 数组，按 `parse_translations` 的口径 8/8 通过；译文正确，例如 `おはよう、今日もいい天気だね。` → `早上好，今天天气真好啊。`、`そんなこと言われても困るなあ。` → `听到这种话真让人困扰。`。
+
+### 本轮未验证
+
+- 桌面壳内的点击走查（导入视频 → 识别 → 自动翻译 → 校对 → 导出）仍未做。应用数据库里还没有模型安装记录：这两份权重是命令行放到 `~/KoeSubData/models` 并本地校验的，界面仍会显示未安装。两个文件已改名为应用的 `*.part` 命名（`Qwen3-4B-Q4_K_M.gguf.part`、`ggml-large-v3-turbo-q5_0.bin.part`，字节未变、哈希仍一致），在模型页点一次下载会走 `Fetch::AlreadyComplete`（服务端对完整偏移回 416），只重新做一次 SHA-256 校验并写入 `model_files`，不重新传输。这一步没在本轮验证。
+- HTDemucs / CoreML 分离本轮未重跑，数值仍以 2026-12-01 段落为准。
+- Windows / Linux 全部未验证（本轮按用户要求只做 macOS）。
+
+## 2026-12-01 — 三处推理默认走 GPU（Metal / CoreML）
+
+环境同上（macOS 27.2.1 / Apple M2 Pro / 16 GB / arm64）。
+
+| 检查项 | 命令 | 结果 |
+| --- | --- | --- |
+| TypeScript 严格检查 | `npx tsc -b` | **通过**（退出码 0） |
+| 前端单元测试 | `npm test` | **通过**（8 文件 / 56 测试） |
+| 前端构建 | `npm run build` | **通过**（JS 346.97 kB / gzip 108.99 kB） |
+| Rust 单元测试 | `cargo test --lib` | **通过**（83 passed，4 ignored；4 条为联网下载测试，需手动 `--ignored` 运行） |
+| Rust 库构建 | `cargo build --lib` | **通过**，0 warning |
+
+### Metal 设备
+
+- `llama-server --list-devices`（b12843）：`MTL0: Apple M2 Pro (12124 MiB, 12123 MiB free)`。
+- `llama.rs` 现在传 `-ngl 99`；本机未下载 Qwen3-4B，因此没有 Metal 下的真实翻译耗时，不声称提速。
+- `whisper-cli --help`：`-ng, --no-gpu [false]`，应用不传该参数，识别默认走 GPU。
+
+### HTDemucs 执行提供者（实测）
+
+5 秒合成立体声（FFmpeg `amerge`，左 220 Hz、右 440 Hz），同一份代码与音轨。**注意：以下数字来自 debug 构建（`cargo test`，未优化）**，release 会快很多；它们只用于比较两种 EP 的相对开销，不能当作产品性能：
+
+| 运行 | 选中 EP | 耗时 | vocals 大小 |
+| --- | --- | --- | --- |
+| CPU 基准（`STEMMER_EP_DISABLE=coreml`） | CPU | 32.4 s | 882,044 B |
+| CoreML 首次 | CoreML | 106.0 s | 882,044 B |
+| CoreML 预热后 | CoreML（`attempt #1`） | 39.4 s | 882,044 B |
+
+- 日志：`Configured EP candidates: ["CoreML"]`、`✅ Execution provider selected: CoreML (attempt #1)`。
+- 结论：CoreML 路径可用，但比 4 线程 CPU 慢约 21%；首次运行还要为模型特化多付约 70 秒。保留 CoreML 是因为用户要求推理不占用 CPU，不是因为它更快；`STEMMER_EP_DISABLE=coreml` 可回到 CPU。
+
+未验证：Metal 下的真实翻译速度（模型未下载）；CUDA 包尚未本地量测；Vulkan 已 pin 但 Windows 实机未跑过。
+
+## 2026-12-01 — 可选 ML 人声分离（HTDemucs / ONNX Runtime）
+
+环境同上（macOS 27.2.1 / Apple M2 Pro / arm64）。`stem-splitter-core` 1.2.0，CPU-only（`default-features = false`），模型 209,884,896 B。
+
+| 检查项 | 命令 | 结果 |
+| --- | --- | --- |
+| TypeScript 严格检查 | `npx tsc -b` | **通过**（退出码 0） |
+| 前端单元测试 | `npm test` | **通过**（8 文件 / 56 测试） |
+| 前端构建 | `npm run build` | **通过**（JS 346.91 kB / gzip 108.95 kB） |
+| Rust 单元测试 | `cargo test --lib` | **通过**（76 passed，4 ignored；新增 2 条分离缓存/镜像测试） |
+| Rust 库构建 | `cargo build --lib` | **通过**，无 warning |
+| 模型 SHA-256 | `shasum -a 256 htdemucs.ort` | `09dc165512d8ef7480bcb2cacea9dda82d571f8dbf421d8c44a2ca5568bec729` |
+
+独立分离验证（5 s 合成立体声：中央 440 Hz 对白 + 两侧 180/260 Hz 音乐）：
+
+- `split_file` 返回 `sep-in_vocals.wav`，退出码 0，debug 构建耗时 18.1 秒。
+- 原始 220 Hz 频段 −23.05 dB；vocals 中 220 Hz −71.89 dB（音乐被压制约 49 dB）。
+- 原始 440 Hz 频段 −13.47 dB；vocals 中 440 Hz −56.92 dB（绝对电平低，后续 `speechnorm` 会拉回）。
+- 对白/音乐相对差从 9.6 dB 提升到 15.0 dB。
+
+未验证：桌面壳内的「AI 分离 → 识别」全链路（Whisper 模型未下载）；Windows / Linux 构建与运行；Tauri 打包后 ONNX Runtime 动态库是否随包分发。
+
+## 2026-12-01 — 识别前人声加强
+
+环境同上（macOS 27.2.1 / Apple M2 Pro / arm64）。FFmpeg n8.1.2 由应用 runtime 提供。
+
+| 检查项 | 命令 | 结果 |
+| --- | --- | --- |
+| TypeScript 严格检查 | `npx tsc -b` | **通过**（退出码 0） |
+| 前端单元测试 | `npm test` | **通过**（8 文件 / 56 测试） |
+| 前端构建 | `npm run build` | **通过**（JS 345.15 kB / gzip 108.38 kB） |
+| Rust 单元测试 | `cargo test --lib` | **通过**（74 passed，4 ignored；新增 1 条人声加强滤镜测试） |
+| Rust 库构建 | `cargo build --lib` | **通过**，无 warning |
+
+合成音轨验证（10 s，立体声：中央 440 Hz 对白 + 两侧 180/260 Hz 音乐）：
+
+- 完整滤镜链退出码 0。
+- 220 Hz 音乐频段 −6.5 dB，440 Hz 对白频段 −3.9 dB；相对改善约 2.6 dB。
+- 这是带通 + 对白提取 + FFT 降噪 + 语音归一化，不是 ML 源分离；与对白重叠的音乐可能仍有残留。
+
+未验证：尚未用真实视频对比开关前后的识别结果（Whisper 模型未下载）；未人工点检设置页开关。
+
+## 2026-12-01 — 本地自动翻译（llama.cpp + Qwen3-4B）
+
+环境同下（macOS 27.2.1 / Apple M2 Pro / arm64）。`llama-server` b12843 已安装在应用 runtime 目录。
+
+| 检查项 | 命令 | 结果 |
+| --- | --- | --- |
+| TypeScript 严格检查 | `npx tsc -b` | **通过**（退出码 0） |
+| 前端单元测试 | `npm test` | **通过**（8 文件 / 56 测试） |
+| 前端构建 | `npm run build` | **通过**（项目页收敛后重新构建：JS 344.62 kB / gzip 108.25 kB） |
+| Rust 单元测试 | `cargo test --lib` | **通过**（73 passed，4 ignored；新增 5 条翻译 JSON 解析测试） |
+| Rust 库构建 | `cargo build --lib` | **通过**，无 warning |
+
+未验证：Qwen3-4B 权重尚未下载，真实翻译未运行；`llama-server` 路径检测与模型加载时间未实测。
+
+## 2026-12-01 — 恢复原文校对与日中双语字幕
+
+环境同上（macOS 27.2.1 / Apple M2 Pro / arm64）。
+
+| 检查项 | 命令 | 结果 |
+| --- | --- | --- |
+| TypeScript 严格检查 | `npx tsc -b` | **通过**（退出码 0） |
+| 前端单元测试 | `npm test` | **通过**（8 文件 / 56 测试；SRT 覆盖日语/中文/双语三种变体与空翻译跳过） |
+| 前端构建 | `npm run build` | **通过**（JS 345.96 kB / gzip 108.87 kB） |
+| Rust 单元测试 | `cargo test --lib` | **通过**（66 passed，4 ignored；字幕往返测试覆盖 `chinese` / `status`） |
+| Rust 库构建 | `cargo build --lib` | **通过**，无 warning |
+
+未验证：未在桌面壳内实际编辑、确认、等待自动保存或执行三种导出；未导入真实项目验证回写后的 `chinese` / `status`。
+
+## 2026-12-01 — 基础运行环境补齐与模型路径
+
+环境同下（macOS 27.2.1 / Apple M2 Pro / arm64，whisper.cpp 1.9.5）。
+
+| 检查项 | 命令 | 结果 |
+| --- | --- | --- |
+| TypeScript 严格检查 | `npx tsc -b` | **通过**（退出码 0） |
+| 前端单元测试 | `npm test` | **通过**（8 文件 / 53 测试；新增 3 条：平台默认目录、旧默认值迁移、保存路径不被覆盖） |
+| 前端构建 | `npm run build` | **通过**（JS 338.92 kB / gzip 106.68 kB） |
+| Rust 单元测试 | `cargo test --lib` | **通过**（66 passed，4 ignored；新增 `the_default_model_directory_is_absolute_and_named`、`the_system_whisper_runtime_is_listed_but_not_managed`） |
+| Rust 库构建 | `cargo build --lib` | **通过**，无 warning |
+
+未验证：Windows 实机上的路径展开与 `list_runtimes` 输出；设置页新增的 whisper.cpp 行未人工点检。
+
+## 0. 2026-11-30 — 收敛后验证（v0.1 核心识别链路）
+
+环境：macOS 27.2.1 / Apple M2 Pro / arm64，whisper.cpp 1.9.5（Homebrew），FFmpeg `n8.1.2-2`（应用安装）。
+
+| 检查项 | 命令 | 结果 |
+| --- | --- | --- |
+| TypeScript 严格检查 | `npx tsc -b` | **通过**（退出码 0） |
+| 前端构建 | `npm run build` | **通过**（1748 模块，JS 338.12 kB / gzip 106.40 kB） |
+| 前端单元测试 | `npm test -- --run` | **通过**（8 文件 / 50 测试） |
+| Rust 单元测试 | `cargo test --lib` | **通过**（64 passed，4 ignored 网络测试） |
+| Rust 库构建 | `cargo build --lib` | 见下方补记 |
+
+### 0.1 真实识别验证
+
+以 `kotoba-tech/kotoba-whisper-v2.2` 的 26.6 秒日语示例音频，使用应用自己的 FFmpeg：
+
+```bash
+ffprobe ... jp-sample.mp3                # 26.644898 秒
+ffmpeg ... -ac 1 -ar 16000 -c:a pcm_s16le jp-sample.wav
+whisper-cli -m ggml-large-v3-turbo-q5_0.bin -f jp-sample.wav -l ja -oj -of /tmp/jp-out -pp -t 8
+```
+
+结果：退出码 0，4 段日语字幕，stderr `total time = 2115.35 ms`；JSON 中 `offsets.from/to` 为 `0 / 5040` 等整毫秒值，与 `asr.rs` 的解析一致。
+
+### 0.2 未验证
+
+- 未启动桌面壳，未人工点击导入、识别、取消与导出；本轮只验证了构建、逻辑与真实命令行识别。
+- Windows / Linux 的 whisper-cli 与 FFmpeg 路径未验证。
+- 未验证 large-v3 权重（下载与哈希尚未完成）。
+
+---
+
 > 批次：Phase 1 — UI Preview
 > 日期：2026-11-26
 > 环境：macOS 27.2.1（本机，arm64）、Node v24.22.3、npm 11.19.1、Rust 1.100.0
@@ -787,3 +997,8 @@ cargo test --lib --ignored network -> FAILED: Unable to connect ... connection t
 - 正在生成的请求无法中途取消：只有超时（默认 120 s）会结束它；进程在退出时由 `Drop` 结束。
 - Metal / Vulkan 后端未接（UI 已标不可用），Whisper 仍无 whisper.cpp 运行时与适配器；批量字幕翻译与流水线集成未做。
 - 只在一台 macOS arm64 机器上实测；Windows / Linux 的 `llama-server.exe` 启动路径已按平台取名，但未在实机跑过。
+
+## 2026-12-01 — PC GPU 分派
+
+- 已实测 Windows Vulkan 包（39,399,534 B，SHA-256 `36c21a6f74695b573a9099cc78073d2b880e01c71faf43414c2bc3c1dea90826`），已 pin 入目录。
+- 探测代码在 `src-tauri/src/gpu.rs`：macOS `system_profiler`、Windows `Get-CimInstance Win32_VideoController`（`CREATE_NO_WINDOW`）、Linux `/sys/class/drm/*/device/vendor` 的 PCI ID。决策：先下 Vulkan（所有顯卡，NVIDIA 也能跑）或 NVIDIA 走 CUDA（待本地量测）；AMD/Intel 必然 Vulkan；探测不到卡则回退 CPU。目录里「没有对应 pin」时回退到 CPU 包（已验证），不会因找不到 CUDA 就报不支持。CUDA 包（763 MB，官方 b12843 release）仍待本地量测以确认 SHA-256，量测完成后再加入目录。

@@ -1,24 +1,13 @@
-//! Project rows. The Rust struct mirrors `Project` in `src/domain/types.ts`;
-//! nullable-free fields stay required so a partial row cannot be invented.
+//! Project rows. The Rust struct mirrors `Project` in `src/domain/types.ts`.
+//!
+//! Review-era columns (`review_count`, `audio_tracks_json`) remain in the
+//! original schema for migration compatibility but are not part of this build's
+//! contract.
 
 use rusqlite::{params, Connection, Row};
 use serde::{Deserialize, Serialize};
 
 use super::{parse_json, to_json};
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct AudioTrackInfo {
-    pub index: i64,
-    pub language: String,
-    pub codec: String,
-    pub channels: String,
-    pub sample_rate: i64,
-    pub offset_ms: i64,
-    pub duration_ms: i64,
-    #[serde(default)]
-    pub selected: Option<bool>,
-}
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -32,17 +21,14 @@ pub struct Project {
     pub stage: String,
     pub progress: f64,
     pub cue_count: i64,
-    pub review_count: i64,
     pub updated_at: String,
     pub created_at: String,
-    pub audio_tracks: Vec<AudioTrackInfo>,
     pub thumbnail_hue: i64,
     pub asr_models: Vec<String>,
 }
 
 const SELECT_COLUMNS: &str = "id, title, original_title, video_path, duration_ms, status, stage,
-     progress, cue_count, review_count, updated_at, created_at, audio_tracks_json,
-     thumbnail_hue, asr_models_json";
+     progress, cue_count, updated_at, created_at, thumbnail_hue, asr_models_json";
 
 fn from_row(row: &Row<'_>) -> rusqlite::Result<Project> {
     Ok(Project {
@@ -55,16 +41,14 @@ fn from_row(row: &Row<'_>) -> rusqlite::Result<Project> {
         stage: row.get(6)?,
         progress: row.get(7)?,
         cue_count: row.get(8)?,
-        review_count: row.get(9)?,
-        updated_at: row.get(10)?,
-        created_at: row.get(11)?,
-        audio_tracks: parse_json(12, row.get(12)?)?,
-        thumbnail_hue: row.get(13)?,
-        asr_models: parse_json(14, row.get(14)?)?,
+        updated_at: row.get(9)?,
+        created_at: row.get(10)?,
+        thumbnail_hue: row.get(11)?,
+        asr_models: parse_json(12, row.get(12)?)?,
     })
 }
 
-/// Most recently updated first, matching the Projects page default sort.
+/// Most recently updated first.
 pub fn list(conn: &Connection) -> rusqlite::Result<Vec<Project>> {
     let sql = format!(
         "SELECT {SELECT_COLUMNS} FROM projects ORDER BY datetime(updated_at) DESC, rowid DESC"
@@ -74,14 +58,23 @@ pub fn list(conn: &Connection) -> rusqlite::Result<Vec<Project>> {
     rows.collect()
 }
 
+pub fn find(conn: &Connection, project_id: &str) -> rusqlite::Result<Option<Project>> {
+    let sql = format!("SELECT {SELECT_COLUMNS} FROM projects WHERE id = ?1");
+    let mut statement = conn.prepare(&sql)?;
+    let mut rows = statement.query([project_id])?;
+    match rows.next()? {
+        Some(row) => Ok(Some(from_row(row)?)),
+        None => Ok(None),
+    }
+}
+
 pub fn insert(conn: &Connection, project: &Project) -> rusqlite::Result<()> {
     conn.execute(
         "INSERT INTO projects (
              id, title, original_title, video_path, duration_ms, status, stage, progress,
-             cue_count, review_count, thumbnail_hue, audio_tracks_json, asr_models_json,
-             created_at, updated_at
+             cue_count, thumbnail_hue, asr_models_json, created_at, updated_at
          ) VALUES (
-             ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15
+             ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13
          )",
         params![
             project.id,
@@ -93,9 +86,7 @@ pub fn insert(conn: &Connection, project: &Project) -> rusqlite::Result<()> {
             project.stage,
             project.progress,
             project.cue_count,
-            project.review_count,
             project.thumbnail_hue,
-            to_json(&project.audio_tracks)?,
             to_json(&project.asr_models)?,
             project.created_at,
             project.updated_at,
@@ -109,15 +100,76 @@ pub fn update_cue_counts(
     conn: &Connection,
     project_id: &str,
     cue_count: i64,
-    review_count: i64,
 ) -> rusqlite::Result<()> {
     conn.execute(
         "UPDATE projects
             SET cue_count = ?2,
-                review_count = ?3,
                 updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
           WHERE id = ?1",
-        params![project_id, cue_count, review_count],
+        params![project_id, cue_count],
+    )?;
+    Ok(())
+}
+
+/// Marks a project as actively transcribing and stores the real media duration.
+pub fn mark_running(
+    conn: &Connection,
+    project_id: &str,
+    duration_ms: i64,
+) -> rusqlite::Result<()> {
+    conn.execute(
+        "UPDATE projects
+            SET status = 'running',
+                stage = 'extract',
+                progress = 0,
+                duration_ms = ?2,
+                updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+          WHERE id = ?1",
+        params![project_id, duration_ms],
+    )?;
+    Ok(())
+}
+
+/// A cancelled run returns to idle; a real failure is recorded as failed.
+pub fn mark_failed(
+    conn: &Connection,
+    project_id: &str,
+    cancelled: bool,
+) -> rusqlite::Result<()> {
+    let (status, stage) = if cancelled {
+        ("idle", "import")
+    } else {
+        ("failed", "transcribe")
+    };
+    conn.execute(
+        "UPDATE projects
+            SET status = ?2,
+                stage = ?3,
+                progress = 0,
+                updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+          WHERE id = ?1",
+        params![project_id, status, stage],
+    )?;
+    Ok(())
+}
+
+/// The cues and the project's finished state are written by one transaction.
+pub fn finish_transcription(
+    conn: &Connection,
+    project_id: &str,
+    cue_count: i64,
+    model_name: &str,
+) -> rusqlite::Result<()> {
+    conn.execute(
+        "UPDATE projects
+            SET status = 'ready',
+                stage = 'done',
+                progress = 1,
+                cue_count = ?2,
+                asr_models_json = ?3,
+                updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+          WHERE id = ?1",
+        params![project_id, cue_count, to_json(&vec![model_name.to_string()])?],
     )?;
     Ok(())
 }
@@ -133,25 +185,14 @@ mod tests {
             original_title: "夜明けのオフィス 第4話".into(),
             video_path: "/media/episode.mkv".into(),
             duration_ms: 1_440_000,
-            status: "in_progress".into(),
+            status: "idle".into(),
             stage: "import".into(),
             progress: 0.0,
             cue_count: 0,
-            review_count: 0,
             updated_at: "2026-11-27T10:00:00.000Z".into(),
             created_at: "2026-11-27T10:00:00.000Z".into(),
-            audio_tracks: vec![AudioTrackInfo {
-                index: 1,
-                language: "ja".into(),
-                codec: "aac".into(),
-                channels: "2".into(),
-                sample_rate: 48_000,
-                offset_ms: 0,
-                duration_ms: 1_440_000,
-                selected: Some(true),
-            }],
             thumbnail_hue: 210,
-            asr_models: vec!["whisper-large-v3".into()],
+            asr_models: vec![],
         }
     }
 
@@ -162,26 +203,49 @@ mod tests {
         database
             .with_connection(|conn| {
                 insert(conn, &project)?;
-                let stored = list(conn)?;
-                assert_eq!(stored, vec![project.clone()]);
+                assert_eq!(list(conn)?, vec![project.clone()]);
+                assert_eq!(find(conn, "project-1")?, Some(project));
+                assert_eq!(find(conn, "missing")?, None);
                 Ok(())
             })
             .expect("roundtrip");
     }
 
     #[test]
-    fn cue_counts_are_written_with_a_fresh_timestamp() {
+    fn a_run_marks_running_then_ready_with_its_model() {
         let database = super::super::Database::open_in_memory().expect("open");
         database
             .with_connection(|conn| {
                 insert(conn, &sample_project())?;
-                update_cue_counts(conn, "project-1", 12, 3)?;
-                let stored = &list(conn)?[0];
-                assert_eq!(stored.cue_count, 12);
-                assert_eq!(stored.review_count, 3);
-                assert_ne!(stored.updated_at, "2026-11-27T10:00:00.000Z");
+                mark_running(conn, "project-1", 1_500_000)?;
+                let running = find(conn, "project-1")?.expect("row");
+                assert_eq!(running.status, "running");
+                assert_eq!(running.duration_ms, 1_500_000);
+
+                finish_transcription(conn, "project-1", 12, "whisper-turbo")?;
+                let done = find(conn, "project-1")?.expect("row");
+                assert_eq!(done.status, "ready");
+                assert_eq!(done.cue_count, 12);
+                assert_eq!(done.asr_models, vec!["whisper-turbo".to_string()]);
+                assert_ne!(done.updated_at, "2026-11-27T10:00:00.000Z");
                 Ok(())
             })
-            .expect("update counts");
+            .expect("state changes");
+    }
+
+    #[test]
+    fn a_cancel_does_not_look_like_a_failure() {
+        let database = super::super::Database::open_in_memory().expect("open");
+        database
+            .with_connection(|conn| {
+                insert(conn, &sample_project())?;
+                mark_running(conn, "project-1", 0)?;
+                mark_failed(conn, "project-1", true)?;
+                assert_eq!(find(conn, "project-1")?.expect("row").status, "idle");
+                mark_failed(conn, "project-1", false)?;
+                assert_eq!(find(conn, "project-1")?.expect("row").status, "failed");
+                Ok(())
+            })
+            .expect("state changes");
     }
 }

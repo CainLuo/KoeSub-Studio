@@ -3,7 +3,6 @@ import {
   ChevronsLeft,
   ChevronsRight,
   Database,
-  FlaskConical,
   PanelLeftClose,
 } from "lucide-react";
 import { navigationSections, settingsNavigation } from "@/app/navigation";
@@ -50,7 +49,7 @@ export function Sidebar() {
               KoeSub <span className="font-normal text-ink-3">Studio</span>
             </div>
             <div className="text-[9px] font-medium uppercase tracking-[0.14em] text-ink-3">
-              subtitle workstation
+              japanese transcript
             </div>
           </div>
         )}
@@ -70,7 +69,7 @@ export function Sidebar() {
                   key={item.to}
                   to={item.to}
                   end={item.to === "/"}
-                  title={collapsed ? `${item.label} · ${item.shortcut}` : undefined}
+                  title={collapsed ? item.label : undefined}
                   className={({ isActive }) =>
                     cn(
                       "group relative flex items-center gap-2.5 rounded-[8px] py-[7px] text-[12.5px] font-medium transition-colors duration-150",
@@ -122,7 +121,7 @@ export function Sidebar() {
       </div>
 
       {!collapsed ? (
-        <div className="space-y-3 border-t border-line px-3 py-3.5">
+        <div className="space-y-2.5 border-t border-line px-3 py-3.5">
           <div>
             <div className="mb-1.5 flex items-center justify-between text-[10px] text-ink-3">
               <span className="inline-flex items-center gap-1.5">
@@ -131,17 +130,9 @@ export function Sidebar() {
               </span>
               <span className="tabular-nums text-ink-2">{formatBytes(usedBytes)}</span>
             </div>
-            <div className="text-[9.5px] text-ink-3">磁盘配额尚未检测</div>
-          </div>
-          <div className="flex items-center justify-between rounded-[7px] border border-good/20 bg-good/[0.06] px-2 py-1.5">
-            <span className="inline-flex items-center gap-1.5 text-[10px] font-medium text-good">
-              <FlaskConical size={11} />
-              本机推理 · Qwen3-4B
-            </span>
-            <span className="text-[9.5px] text-ink-3">CPU</span>
           </div>
           <div className="flex items-center justify-between">
-            <span className="text-[9.5px] text-ink-3">v0.1.0 · UI Preview</span>
+            <span className="text-[9.5px] text-ink-3">v0.1.0 · 本地识别</span>
             <button
               onClick={toggleSidebar}
               aria-label="收起侧边栏"

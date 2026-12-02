@@ -32,8 +32,9 @@ export async function loadProjectCues(projectId: string): Promise<SubtitleCue[]>
 }
 
 /**
- * Replaces the stored cue list. The backend also recomputes the project's
- * `cueCount` / `reviewCount` in the same transaction.
+ * Replaces the stored cue list, including the Japanese text, the Chinese
+ * translation and the review status. The backend recomputes `cueCount` in the
+ * same transaction.
  */
 export async function saveProjectCues(
   projectId: string,

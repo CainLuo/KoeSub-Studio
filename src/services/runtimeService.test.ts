@@ -36,6 +36,7 @@ const llama = {
   summary: "本地 GGUF 推理运行时",
   sourceUrl: "https://github.com/ggml-org/llama.cpp/releases/tag/b12843",
   platform: "macos-aarch64",
+  backend: "Metal",
   downloadBytes: 16_960_908,
   platformNote: null,
   status: "installed" as const,

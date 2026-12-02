@@ -1,8 +1,113 @@
 # TASKS
 
-> 更新时间：2026-11-30
-> 当前阶段：**Phase 4 — 模型测试中心（Qwen3-4B 的 llama.cpp CPU 推理纵切已完成；ASR / 对齐 / VAD 引擎未接入）**
-> 阶段状态：**IN_PROGRESS**（Phase 2/3 实现完整待人工验收；Phase 4 已能真实推理 Qwen3-4B 并写入 `engine` 记录；基础运行环境可一键安装且支持国内镜像；Phase 11 剩 ASS / 纯文本 / CRLF）
+> 更新时间：2026-12-02
+> 当前阶段：**v0.1 核心识别链路**
+> 状态：**IN_PROGRESS**（代码完成，构建与测试通过；真实日语识别已实测；macOS 上识别与翻译的 GPU 路径已用真实权重实测；界面等待人工走查）
+
+## 当前结论
+
+产品已收敛为一条链路：**导入视频 → FFmpeg 提取并加强人声（可关）或 AI 分离人声（可选）→ 本机 whisper.cpp 识别日语 → 本机 Qwen3-4B 翻译 → 人工校对 → 导出日中双语字幕**。
+实验室、强制对齐、VAD、仪表盘、命令面板、播放器与演示数据已删除。
+
+## 2026-12-02 复审：GPU 改动收敛成一个 commit
+
+- 去掉不可达的分支：目录里没有 CUDA pin，`Backend::Cuda` 与 `asset_for` 的三段候选链只能永远回退，于是删掉该枚举成员，改成「按后端查档，查不到回退 CPU 档」。
+- `gpu.rs` 收到约 170 行：macOS 不再跑 `system_profiler`（`choose_backend` 本就不看探测结果），`GpuInfo` / `Vendor` 收成「有没有可用显卡」；一份 Vulkan 包同时覆盖三家显卡后，厂商分类不再影响结果。
+- `separation.rs` 删掉自带的 `sha256_file`，改用 `downloads::sha256_file`。
+- 行为未变：macOS 恒为 Metal；Windows/Linux 有显卡装 Vulkan、无显卡装 CPU；FFmpeg 仍标 `Any`，与后端无关。
+- 验证：`npx tsc -b` 0、`npm test` 56 passed、`npm run build` 347.02 kB（gzip 109.00 kB）、`cargo test --lib` 83 passed / 4 ignored、`cargo build --lib` 0 warning。
+
+## 2026-12-02 补记：macOS 端 GPU 实测（权重已下载）
+
+- 本机下载了两份权重并本地实测 SHA-256，都与 `modelCatalog.ts` 钉住的值一致：`ggml-large-v3-turbo-q5_0.bin`（574,041,195 B，`39422170…fa7e2`）、`Qwen3-4B-Q4_K_M.gguf`（2,497,280,256 B，`7485fe6f…4fdf5`）。下载走 Hugging Face 直连（约 10 MB/s）；`hf-mirror.com` 在 453 MB 处挂死，后续改用直连续传完成。
+- 识别：`whisper-cli` + turbo，`say -v Kyoko` 合成 8.5 秒日语。不传 `-ng` 时日志出现 `ggml_metal_library_init: using embedded metal library`、JSON 里 `MTL : EMBED_LIBRARY = 1`，encode 793.8 ms、总 1.32 s；加 `-ng` 走 CPU 4 线程，encode 8,493.1 ms、总 9.57 s，**快 10.7 倍**，3 段文本与合成句子一致。
+- 翻译：应用目录里的 `llama-cpp/b12843` + Qwen3-4B，参数与 `llama.rs` 相同。`-ngl 99` 日志为 `offloaded 37/37 layers to GPU`、37 层全部 `assigned to device MTL0`，prompt 489.0 tok/s、生成 47.3 tok/s、8 条一批 1.98 s；`-ngl 0` 为 `offloaded 0/37`、82.5 / 26.0 tok/s、5.23 s。两次都返回等长 JSON 数组（8/8），按 `parse_translations` 口径通过。
+- 第一轮对比曾因为子 shell 被 kill 而没杀掉 server，第二轮 `-ngl 0` 打到同一个进程（`prompt_n=1`、缓存命中 185）；修正 kill 方式后重跑才是上表数值。
+- 验证：`npx tsc -b` 0、`npm test`（8 文件 / 56 测试）、`npm run build`（347.02 kB / gzip 109.00 kB）、`cargo test --lib`（83 passed，4 ignored）、`cargo build --lib` 0 warning；本轮只改了文档。
+- 未做：桌面壳内点击走查。应用数据库里还没有安装记录，因此两份权重已按应用的命名习惯改名为 `*.part`：在模型页点一次下载，服务端会对完整偏移返回 416，`download_to_file` 走 `Fetch::AlreadyComplete`，只做一次 SHA-256 复核并写入 `model_files`（不重新传输 3 GB）。
+
+## 2026-12-01 补记：三处推理默认走 GPU
+
+- 翻译：`llama.rs` 由 `-ngl 0` 改为 `-ngl 99`（常量 `GPU_LAYERS`），全部层卸载到 GPU；macOS b12843 自带 Metal，CPU-only 构建会忽略该参数。
+- 识别：确认 `whisper-cli` 未收到 `-ng`，即默认启用 GPU 后端（macOS 为 Metal），本轮只补文档事实。
+- AI 分离：`Cargo.toml` 为 macOS 目标启用 `stem-splitter-core` 的 `coreml` 特性；库按 CoreML → XNNPACK → CPU 探测，失败写 7 天健康缓存并回退 CPU，不会因 GPU 不可用而让分离直接失败。
+- 实测（HTDemucs，5 秒合成立体声 220/440 Hz，debug 构建，仅比较相对开销）：日志 `Configured EP candidates: ["CoreML"]`、`Execution provider selected: CoreML`；预热后 39.4 秒，CPU（`STEMMER_EP_DISABLE=coreml`）32.4 秒，首次 CoreML 106.0 秒。CoreML 慢约 21%，换来 CPU 空闲；需要更快时可回退 CPU。
+- 未做：Qwen3-4B 仍未下载（已于 2026-12-02 下载并实测，见上一条补记）
+- PC GPU 分派（2026-12-01 补记；2026-12-02 复审简化）：已实测 Vulkan 包（Windows，39,399,534 B，SHA-256 `36c21a6f…90826`）并 pin 入目录。`gpu.rs` 只回答「这台机器有没有可用显卡」（Windows `Win32_VideoController`、Linux `/sys/class/drm/*/device/vendor`）：有就装 Vulkan 包，没有就装 CPU 包；macOS 恒为 Metal，不做探测。一份 Vulkan 包同时覆盖 NVIDIA / AMD / Intel，所以不再按厂商分派，也去掉了目录里没有 pin 的 CUDA 分支（763 MB 的 CUDA 包仍未量测）。目录缺对应 pin 时回退 CPU 包（有单元测试）。
+- 未验证：Windows / Linux 只在本机验证过后端选择逻辑，未在实机跑 `llama-server.exe`。（Metal 上的翻译速度已在 2026-12-02 补记里实测。）
+- 未采用 MLX：`mlx-lm` / `mlx-whisper` / `demucs-mlx` 都是 Python（或 Swift）实现与另一套权重格式，llama.cpp 没有 MLX 后端；改用 MLX 等于给三个模型各接一套运行时，超出「单个原生二进制」边界。理由见 `DECISIONS.md` ADR-032。
+- 验证（最终）：`npx tsc -b` 0、`npm test`（8 文件 / 56 测试）、`npm run build`（347.02 kB / gzip 109.00 kB）、`cargo test --lib`（83 passed，4 ignored；含 `gpu` 后端选择与 `runtimes` 回退档测试）、`cargo build --lib` 通过（0 warning）。
+
+## 2026-12-01 补记：可选 ML 人声分离（HTDemucs）
+
+- 新增模型类别 `separation` 与 HTDemucs（`htdemucs.ort`，209,884,896 B，SHA-256 `09dc1655…bec729`，来自 `gentij/htdemucs-ort`）；模型页第三组「人声分离」，走现有下载器与镜像。
+- 设置 → 识别新增 `mlSeparation`，默认关闭。开启后：FFmpeg 先提取 44.1 kHz 立体声 → `stem-splitter-core` 1.2.0（ONNX Runtime，CPU）分离 → 只保留 vocals → 转 16 kHz 单声道并接降噪链 → whisper.cpp。
+- 分离模型的 210 MB 文件由应用下载到模型目录，再硬链接（失败则复制）到 `stem-splitter-core` 的缓存名 `HTDemucs-ORT-09dc1655.ort`，使用前按 SHA-256 复核。
+- 独立验证：5 秒合成音轨分离成功（debug 构建 18.1 秒），220 Hz 音乐频段 −71.9 dB（原始 −23.1 dB），440 Hz 对白 −56.9 dB；只保留 vocals，其余三个 stem 删除。
+- 验证：`npx tsc -b`、`npm test`（8 文件 / 56 测试）、`npm run build`（346.91 kB / gzip 108.95 kB）、`cargo test --lib`（76 passed，4 ignored）、`cargo build --lib` 全部通过。
+- 限制：`stem-splitter-core` 每次运行都要拉取一份小 manifest，离线时即使模型已缓存也会失败；分离阶段无法中途取消，取消会在分离返回后生效；htdemucs 会临时写出 4 个 44.1 kHz stem，长视频占用磁盘较大；macOS 之外未实测。
+- 未验证：尚未在桌面壳内用真实视频跑「AI 分离 → 识别」，Whisper 模型仍未下载；设置页开关未人工点检。
+
+## 2026-12-01 补记：识别前人声加强
+
+- `AppSettings` 新增 `vocalEnhancement`，默认开启；设置 → 识别里提供开关。老设置快照缺少该键时按开启处理，设置仍是 JSON，无 schema 迁移。
+- FFmpeg 提取阶段按声道数处理：≥2 声道先用 `dialoguenhance=original=0.2:enhance=1:voice=2` 提取对白，单声道跳过；两路都接 `highpass=f=90,lowpass=f=8000,afftdn=nr=18:nf=-30:tn=1,speechnorm=e=6.25:r=0.0001:l=1`。关闭开关时不加 `-af`。
+- 识别仍是一次整轨运行，不按 30 秒切片；30 秒是 Whisper 内部窗口。
+- 合成音轨验证：滤镜链退出码 0；音乐频段（220 Hz）−6.5 dB、对白频段（440 Hz）−3.9 dB，相对改善约 2.6 dB。这是信号处理，不是 ML 源分离，与对白重叠的音乐可能仍有残留。
+- 验证：`npx tsc -b`、`npm test`（8 文件 / 56 测试）、`npm run build`（345.15 kB / gzip 108.38 kB）、`cargo test --lib`（74 passed，4 ignored）、`cargo build --lib` 全部通过。
+- 未验证：尚未用真实视频对比开关前后的识别结果（Whisper 模型未下载）。
+
+## 2026-12-01 补记：运行环境面板与模型路径
+
+- 设置 → 基础运行环境现在列出模型之外的全部运行时：FFmpeg（应用下载安装）与 whisper.cpp（系统提供，只检测 `whisper-cli` 路径/版本）。`RuntimeView` 新增 `managed` 字段；未托管项不显示安装/移除按钮，缺失时直接给出平台安装命令。
+- 新增 `default_model_directory` 命令：首次运行按平台返回绝对路径（macOS `/Users/…/KoeSubData/models`，Windows `C:\Users\…\KoeSubData\models`）。已保存的旧默认值 `~/KoeSubData/models` 在启动时迁移一次并写回；用户自定义路径不改。
+- 验证：`npx tsc -b`、`npm test`（8 文件 / 53 测试）、`npm run build`、`cargo test --lib`（66 passed，4 ignored）、`cargo build --lib` 全部通过。
+- 未人工点检设置页：新增的 whisper.cpp 行只在桌面壳里出现，走查仍需人工确认。
+
+## 2026-12-01 补记：恢复原文校对与日中双语字幕
+
+- `SubtitleCue` 恢复 `chinese` 与 `status`（`needs_review` / `confirmed` / `unintelligible` / `rejected`）；ASR 新建字幕为空翻译、待校对，`save_project_cues` 整表回写。
+- 项目页恢复原文校对与双语编辑：日语原文可改、中文翻译可填、逐条确认。
+- 导出为日中双语 SRT（可带 BOM）与日语 TXT。
+- 当时中文翻译仍为人工填写；后续补记恢复了本地自动翻译。
+- 文档同步：`AGENTS.md`、`README.md`、`docs/PROJECT_SPEC.md` 的范围说明改为保留校对与双语字幕。
+- 验证：`npx tsc -b`、`npm test`（8 文件 / 56 测试）、`npm run build`、`cargo test --lib`（66 passed，4 ignored）、`cargo build --lib` 全部通过。
+- 未人工点检：编辑、确认、自动保存与导出未在桌面壳内点击验证。
+
+## 2026-12-01 补记：本地自动翻译（llama.cpp + Qwen3-4B）
+
+- 恢复 llama.cpp 运行时目录（b12843：macOS / Linux tar.gz、Windows zip）与 Qwen3-4B Q4_K_M 下载项；模型页按「识别模型 / 翻译模型」分组。
+- 新增 `llama.rs`：复用同一个 `llama-server` 会话（模型只加载一次）；`translation.rs` 提供 `translation_engine_status` / `translate_project` / `cancel_translation` 与 `translation-progress`。
+- 翻译按 8 条一批，要求模型返回等长 JSON 数组；任何一批失败或数量不符都不写入字幕。
+- 项目页新增「自动翻译」按钮、真实进度与缺失环境提示；译文写入 `chinese`，可继续人工修改。
+- 项目页收敛为单条主流程（识别 → 翻译 → 双语编辑 → 校对 → 导出），移除质量面板、筛选项、计数、保存指示与导出变体选择；删除 `domain/quality.ts`。
+- 验证：`npx tsc -b`、`npm test`（8 文件 / 56 测试）、`npm run build`、`cargo test --lib`（73 passed，4 ignored）、`cargo build --lib` 全部通过。
+- 未验证：本机尚未下载 Qwen3-4B 权重，真实翻译未跑过；llama-server 路径与模型加载时间未实测。
+
+## 本轮完成
+
+- `src-tauri/src/asr.rs`：检测系统 `whisper-cli`、FFmpeg 提音轨、whisper.cpp `-oj` 解析、进度事件、取消（kill 子进程）、失败/取消状态落库。
+- 命令：`asr_engine_status` / `transcribe_project` / `cancel_transcription`；注册 `transcription-progress` 事件。
+- 删除 Rust 外围：`llama.rs`、`gguf.rs`、`lab_commands.rs`、`hardware.rs`、`db/test_runs.rs`；`runtimes.rs` 只保留 FFmpeg。
+- 数据库读写收敛：`SubtitleCue` 只保留 id / order / startMs / endMs / japanese；`Project` 去掉 reviewCount / audioTracks；新增 `mark_running` / `mark_failed` / `finish_transcription`。旧列保留以兼容既有迁移。
+- 前端：四个路由（`/`、`/project/:id`、`/models`、`/settings`）、新 `asrService`、精简 store、日语 SRT / TXT 导出。
+- 模型目录只保留两个 Whisper GGML：large-v3-turbo（默认，SHA-256 已实测）与 large-v3（SHA-256 待实测）。
+
+## 阻塞 / 限制
+
+- `ggml-large-v3-q5_0.bin` 的 SHA-256 尚未实测完成，因此该变体下载按钮保持禁用。
+- 只在 macOS arm64 + brew whisper.cpp 1.9.5 上实测过识别；Windows / Linux 只有系统二进制检测与提示，没有预编译安装。
+- 界面未做人工点击走查（本轮只做了类型检查、构建、单元测试与一次真实命令行识别）。
+
+## 下一次第一件事
+
+1. 在桌面壳中导入日语视频，确认识别、自动翻译、校对、取消、人声加强开关与导出。
+2. 下载 Qwen3-4B，实测真实翻译的批次耗时与 JSON 稳定性。
+3. 实测 large-v3 权重的 SHA-256 并写入 `src/data/modelCatalog.ts`。
+
+---
+
+> 以下为历史阶段记录（Phase 1–4），保留用于追溯；其中实验室、校对、翻译、硬件检测、仪表盘等能力已于 2026-11-30 删除。
 
 ## 0. 最新结论（2026-11-27 合规审查）
 

@@ -1,8 +1,16 @@
 import { create } from "zustand";
 import type { AppSettings } from "@/domain/types";
-import { defaultSettings } from "@/domain/defaultSettings";
+import {
+  defaultSettings,
+  LEGACY_DEFAULT_MODEL_DIRECTORY,
+} from "@/domain/defaultSettings";
 import type { Tone } from "@/domain/labels";
-import { loadSettings, saveSettings, settingsStorage } from "@/services/settingsService";
+import {
+  getDefaultModelDirectory,
+  loadSettings,
+  saveSettings,
+  settingsStorage,
+} from "@/services/settingsService";
 
 export interface Toast {
   id: string;
@@ -15,14 +23,12 @@ interface AppState {
   settings: AppSettings;
   /** Set only when reading or writing the stored settings failed. */
   settingsError: string | null;
-  commandPaletteOpen: boolean;
   sidebarCollapsed: boolean;
   toasts: Toast[];
   /** Loads the saved settings once per launch. */
   hydrate: () => Promise<void>;
   updateSettings: (patch: Partial<AppSettings>) => void;
   resetSettings: () => void;
-  setCommandPaletteOpen: (open: boolean) => void;
   toggleSidebar: () => void;
   pushToast: (toast: Omit<Toast, "id">) => string;
   dismissToast: (id: string) => void;
@@ -88,7 +94,6 @@ let toastSequence = 0;
 export const useAppStore = create<AppState>()((set, get) => ({
   settings: defaultSettings,
   settingsError: null,
-  commandPaletteOpen: false,
   sidebarCollapsed: readSidebarCollapsed(),
   toasts: [],
 
@@ -97,7 +102,32 @@ export const useAppStore = create<AppState>()((set, get) => ({
     window.localStorage.removeItem(LEGACY_SETTINGS_KEY);
     try {
       const saved = await loadSettings();
-      set((state) => ({ settings: { ...state.settings, ...saved }, settingsError: null }));
+      // The first run gets the platform's absolute path: `~/KoeSubData/models`
+      // is a macOS/Linux spelling, while Windows needs `C:\Users\…`. A saved
+      // legacy default is migrated once; a custom path the user chose stays.
+      const legacy =
+        !saved.modelDirectory ||
+        saved.modelDirectory === LEGACY_DEFAULT_MODEL_DIRECTORY;
+      let modelDirectory = legacy ? undefined : saved.modelDirectory;
+      if (legacy) {
+        try {
+          modelDirectory = (await getDefaultModelDirectory()) ?? undefined;
+        } catch (error) {
+          // The backend still expands `~`; a missing home directory only means
+          // the default stays in its shell form.
+          console.warn("无法读取平台默认模型目录，沿用默认值。", error);
+        }
+      }
+      set((state) => ({
+        settings: {
+          ...state.settings,
+          ...saved,
+          ...(modelDirectory ? { modelDirectory } : {}),
+        },
+        settingsError: null,
+      }));
+      // Persist the migration so the stored snapshot holds a real path too.
+      if (legacy && modelDirectory) scheduleSettingsSave(get().settings);
     } catch (error) {
       set({
         settingsError: `读取已保存的设置失败：${describeError(error)}。当前显示默认值。`,
@@ -114,8 +144,6 @@ export const useAppStore = create<AppState>()((set, get) => ({
     set({ settings: defaultSettings });
     scheduleSettingsSave(get().settings);
   },
-
-  setCommandPaletteOpen: (open) => set({ commandPaletteOpen: open }),
 
   toggleSidebar: () =>
     set((state) => {

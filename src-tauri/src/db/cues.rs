@@ -1,21 +1,10 @@
-//! Cue rows. A cue list is always replaced as a whole for a project: edits,
-//! splits, merges and undo all rewrite the ordered set, and a 15–500 row list
-//! is far below the size where a diff would help.
+//! Cue rows. A cue list is always replaced as a whole for a project: a
+//! transcription writes one ordered list, and the editor saves the whole list
+//! back. `chinese` and `status` are the bilingual/review columns the editor
+//! writes; the remaining legacy columns stay untouched for migration safety.
 
 use rusqlite::{params, Connection, Row};
 use serde::{Deserialize, Serialize};
-
-use super::{parse_json, to_json};
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct AsrCandidate {
-    pub model_id: String,
-    pub model_name: String,
-    pub text: String,
-    /// `None` means the engine did not report a confidence; never filled in.
-    pub confidence: Option<f64>,
-}
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -25,16 +14,10 @@ pub struct SubtitleCue {
     pub start_ms: i64,
     pub end_ms: i64,
     pub japanese: String,
+    /// Human translation. Empty until the bilingual editor fills it in.
     pub chinese: String,
+    /// `needs_review` | `confirmed` | `unintelligible` | `rejected`.
     pub status: String,
-    #[serde(default)]
-    pub issues: Vec<String>,
-    #[serde(default)]
-    pub asr_candidates: Vec<AsrCandidate>,
-    #[serde(default)]
-    pub speaker: Option<String>,
-    #[serde(default)]
-    pub note: Option<String>,
 }
 
 fn from_row(row: &Row<'_>) -> rusqlite::Result<SubtitleCue> {
@@ -46,17 +29,12 @@ fn from_row(row: &Row<'_>) -> rusqlite::Result<SubtitleCue> {
         japanese: row.get(4)?,
         chinese: row.get(5)?,
         status: row.get(6)?,
-        issues: parse_json(7, row.get(7)?)?,
-        asr_candidates: parse_json(8, row.get(8)?)?,
-        speaker: row.get(9)?,
-        note: row.get(10)?,
     })
 }
 
 pub fn list(conn: &Connection, project_id: &str) -> rusqlite::Result<Vec<SubtitleCue>> {
     let mut statement = conn.prepare(
-        "SELECT id, sort_order, start_ms, end_ms, japanese, chinese, status, issues_json,
-                asr_candidates_json, speaker, note
+        "SELECT id, sort_order, start_ms, end_ms, japanese, chinese, status
            FROM cues
           WHERE project_id = ?1
           ORDER BY sort_order",
@@ -73,9 +51,8 @@ pub fn replace_all(
     conn.execute("DELETE FROM cues WHERE project_id = ?1", [project_id])?;
     let mut statement = conn.prepare(
         "INSERT INTO cues (
-             id, project_id, sort_order, start_ms, end_ms, japanese, chinese, status,
-             issues_json, asr_candidates_json, speaker, note
-         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
+             id, project_id, sort_order, start_ms, end_ms, japanese, chinese, status
+         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
     )?;
     for cue in cues {
         statement.execute(params![
@@ -87,10 +64,6 @@ pub fn replace_all(
             cue.japanese,
             cue.chinese,
             cue.status,
-            to_json(&cue.issues)?,
-            to_json(&cue.asr_candidates)?,
-            cue.speaker,
-            cue.note,
         ])?;
     }
     Ok(())
@@ -116,35 +89,29 @@ mod tests {
             start_ms: order * 1_000,
             end_ms: order * 1_000 + 900,
             japanese: "そんなこと言わないでよ。".into(),
-            chinese: "别这么说嘛。".into(),
+            chinese: String::new(),
             status: "needs_review".into(),
-            issues: vec!["timing".into()],
-            asr_candidates: vec![AsrCandidate {
-                model_id: "whisper-large-v3".into(),
-                model_name: "Whisper large-v3".into(),
-                text: "そんなこと言わないでよ".into(),
-                confidence: None,
-            }],
-            speaker: None,
-            note: None,
         }
     }
 
     #[test]
-    fn replace_all_roundtrips_order_and_json_fields() {
+    fn replace_all_roundtrips_the_timeline() {
         let database = super::super::Database::open_in_memory().expect("open");
         database
             .with_connection(|conn| {
                 project_row(conn);
-                replace_all(conn, "p-1", &[cue("c-1", 1), cue("c-2", 2)])?;
-                assert_eq!(list(conn, "p-1")?, vec![cue("c-1", 1), cue("c-2", 2)]);
+                let mut translated = cue("c-2", 2);
+                translated.chinese = "别说这种话。".into();
+                translated.status = "confirmed".into();
+                replace_all(conn, "p-1", &[cue("c-1", 1), translated.clone()])?;
+                assert_eq!(list(conn, "p-1")?, vec![cue("c-1", 1), translated]);
                 Ok(())
             })
             .expect("roundtrip");
     }
 
     #[test]
-    fn replace_all_removes_cues_the_editor_deleted() {
+    fn replace_all_removes_cues_from_a_previous_run() {
         let database = super::super::Database::open_in_memory().expect("open");
         database
             .with_connection(|conn| {

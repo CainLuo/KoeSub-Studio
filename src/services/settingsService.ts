@@ -50,6 +50,15 @@ export async function loadSettings(): Promise<Partial<AppSettings>> {
   return knownSettings(await invoke<unknown>("load_settings"));
 }
 
+/**
+ * The first-run model directory in this platform's own form. The browser
+ * preview has no home directory, so it reports `null` instead of guessing one.
+ */
+export async function getDefaultModelDirectory(): Promise<string | null> {
+  if (!isTauri()) return null;
+  return invoke<string>("default_model_directory");
+}
+
 export async function saveSettings(settings: AppSettings): Promise<void> {
   if (!isTauri()) {
     window.localStorage.setItem(PREVIEW_KEY, JSON.stringify(settings));

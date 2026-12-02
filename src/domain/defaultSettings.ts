@@ -1,20 +1,19 @@
 import type { AppSettings } from "@/domain/types";
 
+/**
+ * The pre-2026-12-01 default. The backend still expands `~`, but Windows does
+ * not, so a saved value is migrated to the platform's absolute path on launch.
+ */
+export const LEGACY_DEFAULT_MODEL_DIRECTORY = "~/KoeSubData/models";
+
 export const defaultSettings: AppSettings = {
   theme: "dark",
   density: "comfortable",
-  modelDirectory: "~/KoeSubData/models",
-  cacheDirectory: "~/KoeSubData/cache",
-  cpuThreads: 8,
-  memoryPolicy: "balanced",
-  concurrentJobs: 1,
-  maxLoadedModels: 1,
-  translationModelId: "qwen3-4b-gguf",
-  llmContextLength: 16384,
-  llmTemperature: 0.3,
-  llmTimeoutSeconds: 120,
+  modelDirectory: LEGACY_DEFAULT_MODEL_DIRECTORY,
+  cpuThreads: 4,
+  vocalEnhancement: true,
+  mlSeparation: false,
   srtBom: false,
-  exportFileNamePrefix: "",
   downloadSource: "official",
   reduceMotion: false,
 };
