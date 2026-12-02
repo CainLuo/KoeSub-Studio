@@ -1,5 +1,26 @@
 # TEST REPORT
 
+## 2026-12-02 — large-v3 权重 SHA-256 实测
+
+- 来源：`https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-q5_0.bin`（`curl -fL`，退出码 0）
+- 实测大小 **1,081,140,203 B**，与 `src/data/modelCatalog.ts` 的 `sizeBytes` 一致
+- `shasum -a 256` = `d75795ecff3f83b5faa89d1900604ad8c780abd5739fae406de19f23ecd98ad1`
+- 已写入 `modelCatalog.ts`，该变体不再因 `sha256: null` 被禁用
+- 未验证：用该权重跑一次识别（本轮只校验文件完整性）
+
+## 2026-12-02 — macOS 打包验证（.app / .dmg）
+
+`npm run tauri:build` 退出码 0（release 增量编译 1 分 36 秒）：
+
+| 产物 | 大小 |
+| --- | --- |
+| `src-tauri/target/release/bundle/macos/KoeSub Studio.app` | 24.30 MiB |
+| `src-tauri/target/release/bundle/dmg/KoeSub Studio_0.1.0_aarch64.dmg` | 10.55 MiB |
+
+- ONNX Runtime 是**静态链接**：调试产物 `libkoesub_studio_lib.dylib` 存在本地符号 `t _OrtGetApiBase`；发布二进制的 `otool -L` 没有任何 onnxruntime 或 `@rpath` 依赖，App 内不存在 `libonnxruntime*.dylib`，也没有 `Contents/Frameworks`。因此 `tauri.conf.json` 不需要增加 `resources` / `externalBin`，macOS 打包版跑分离不依赖额外动态库。
+- 发布 profile 开了 `strip = true`（`src-tauri/Cargo.toml`），所以在发布二进制上用 `nm` 查不到任何符号属预期，不能据此判断链接方式。
+- 未验证：在打包版 App 窗口里实际跑一次 AI 分离（需人工点击）；未代码签名 / 未公证，dmg 仅本机可用。
+
 ## 2026-12-02 — GPU 改动复审（简化后重跑最低验证）
 
 复审范围：`gpu.rs`、`runtimes.rs` 的 `Backend` / `asset_for`、`runtime_commands.rs` 的后端字段、`llama.rs` 的 `-ngl`、`separation.rs` 的模型准备、`Cargo.toml` 的 coreml 特性。

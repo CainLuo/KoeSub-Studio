@@ -57,7 +57,9 @@ export const modelCatalog: ModelRecord[] = [
         quantization: "q5_0",
         sizeBytes: 1_081_140_203,
         fileName: "ggml-large-v3-q5_0.bin",
-        sha256: null,
+        // Measured locally on 2026-12-02: shasum -a 256 of the 1,081,140,203-byte
+        // download from ggerganov/whisper.cpp.
+        sha256: "d75795ecff3f83b5faa89d1900604ad8c780abd5739fae406de19f23ecd98ad1",
         downloadUrl:
           "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-q5_0.bin",
         note: "精度优先",

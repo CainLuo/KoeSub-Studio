@@ -16,7 +16,7 @@ KoeSub Studio 是一个本地优先的桌面工具：**导入视频 → 用 FFmp
 
 macOS 端 GPU 已实测（2026-12-02）：Whisper turbo 默认走 Metal（`-ng` 对比 encode 快 10.7 倍），Qwen3-4B 的 37/37 层卸载到 MTL0（prompt 489 vs 82.5 tok/s、生成 47.3 vs 26.0 tok/s），单批 8 条翻译 8/8 解析成功。
 
-未完成 / 阻塞：人声加强 / AI 分离尚未用真实视频做开关对比；模型目录中 large-v3 的 SHA-256 尚未实测（下载保持禁用）；界面未做人工点击验收；应用数据库里还没有模型安装记录（命令行放进去的权重需在模型页重新下载一次才会被记录）。Windows / Linux 本轮不验证。
+未完成 / 阻塞：人声加强 / AI 分离尚未用真实视频做开关对比；界面未做人工点击验收；打包版 `.app` 只验证了构建与依赖静态链接，未启动走查、未签名公证；应用数据库里还没有模型安装记录（命令行放进去的权重需在模型页重新下载一次才会被记录）；large-v3 权重的 SHA-256 已本地实测并启用下载，但尚未用真实素材跑识别。Windows / Linux 本轮不验证。
 
 ## 3. 不可违反的规则
 
@@ -83,6 +83,6 @@ cargo build --lib
 - 人声加强：设置项 `vocalEnhancement`，默认开启。FFmpeg 先按声道数处理：≥2 声道用 `dialoguenhance=original=0.2:enhance=1:voice=2` 提取对白，单声道跳过；两路都接 `highpass=f=90,lowpass=f=8000,afftdn=nr=18:nf=-30:tn=1,speechnorm=e=6.25:r=0.0001:l=1`。这只是信号处理，不是 ML 源分离，与对白重叠的音乐可能仍有残留。
 - AI 人声分离：设置项 `mlSeparation`，默认关闭。开启后 FFmpeg 提取 44.1 kHz 立体声，`stem-splitter-core` 1.2.0（HTDemucs ONNX；macOS 编入 CoreML 特性，自动探测后回退 CPU）只保留 vocals，再转 16 kHz 单声道并接降噪链。模型 `htdemucs.ort`（209,884,896 B，SHA-256 `09dc1655…bec729`）属于 `separation` 类别；应用下载后硬链接到 `~/Library/Caches/dev.StemSplitter.stem-splitter-core/models/HTDemucs-ORT-09dc1655.ort`（跨卷则复制）。分离阶段不能中途取消；每次运行会拉取一份小 manifest，离线时即使模型已缓存也会失败。
 - 输出：`<base>.json` 的 `transcription[].offsets.from/to`（毫秒）+ `text`。
-- 识别模型：`ggerganov/whisper.cpp` 的 `ggml-large-v3-turbo-q5_0.bin`（574,041,195 B，SHA-256 `39422170…fa7e2`，默认）与 `ggml-large-v3-q5_0.bin`（1,081,140,203 B）。
+- 识别模型：`ggerganov/whisper.cpp` 的 `ggml-large-v3-turbo-q5_0.bin`（574,041,195 B，SHA-256 `39422170…fa7e2`，默认）与 `ggml-large-v3-q5_0.bin`（1,081,140,203 B，SHA-256 `d75795ec…98ad1`）。
 - 翻译：本机 `llama-server`（`ggml-org/llama.cpp` b12843）+ `Qwen/Qwen3-4B-GGUF` 的 `Qwen3-4B-Q4_K_M.gguf`（2,497,280,256 B，SHA-256 `7485fe6f…4fdf5`）；启动参数 `-ngl 99` 把全部层放到 GPU（macOS 为 Metal，CPU-only 构建会忽略该参数）；每批 8 条，要求返回等长 JSON 数组。
 - 数据库：`app_data_dir()/koesub.sqlite3`。早期 schema 的 `review_count`、`audio_tracks_json`、`chinese`、`status` 等列保留但不使用（保证迁移兼容）。

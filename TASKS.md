@@ -3,6 +3,7 @@
 > 更新时间：2026-12-02
 > 当前阶段：**v0.1 核心识别链路**
 > 状态：**IN_PROGRESS**（代码完成，构建与测试通过；真实日语识别已实测；macOS 上识别与翻译的 GPU 路径已用真实权重实测；界面等待人工走查）
+> 验收状态（已验证 / 待人工）：见 [`docs/verification/MACOS_V0_1.md`](docs/verification/MACOS_V0_1.md)
 
 ## 当前结论
 
@@ -91,19 +92,18 @@
 - 删除 Rust 外围：`llama.rs`、`gguf.rs`、`lab_commands.rs`、`hardware.rs`、`db/test_runs.rs`；`runtimes.rs` 只保留 FFmpeg。
 - 数据库读写收敛：`SubtitleCue` 只保留 id / order / startMs / endMs / japanese；`Project` 去掉 reviewCount / audioTracks；新增 `mark_running` / `mark_failed` / `finish_transcription`。旧列保留以兼容既有迁移。
 - 前端：四个路由（`/`、`/project/:id`、`/models`、`/settings`）、新 `asrService`、精简 store、日语 SRT / TXT 导出。
-- 模型目录只保留两个 Whisper GGML：large-v3-turbo（默认，SHA-256 已实测）与 large-v3（SHA-256 待实测）。
+- 模型目录只保留两个 Whisper GGML：large-v3-turbo（默认）与 large-v3，两者 SHA-256 均已本地实测。
 
 ## 阻塞 / 限制
 
-- `ggml-large-v3-q5_0.bin` 的 SHA-256 尚未实测完成，因此该变体下载按钮保持禁用。
 - 只在 macOS arm64 + brew whisper.cpp 1.9.5 上实测过识别；Windows / Linux 只有系统二进制检测与提示，没有预编译安装。
 - 界面未做人工点击走查（本轮只做了类型检查、构建、单元测试与一次真实命令行识别）。
 
 ## 下一次第一件事
 
-1. 在桌面壳中导入日语视频，确认识别、自动翻译、校对、取消、人声加强开关与导出。
-2. 下载 Qwen3-4B，实测真实翻译的批次耗时与 JSON 稳定性。
-3. 实测 large-v3 权重的 SHA-256 并写入 `src/data/modelCatalog.ts`。
+1. 在桌面壳中导入日语视频，走完识别 → 翻译 → 校对 → 导出；先从模型页点一次下载，把两份 `*.part` 收成正式文件并建立 `model_files` 安装记录。
+2. 实测 large-v3 权重的 SHA-256 并写入 `src/data/modelCatalog.ts`。
+3. PC（Windows / Linux）验证与 CUDA pin 暂缓：目录里没有 CUDA pin，有显卡的机器目前装 Vulkan 包（2026-12-02 复审结论）；要做 CUDA 需先下 bin + cudart 两个包本地量测，再改 `gpu.rs` 与 Windows 实机验证。
 
 ---
 

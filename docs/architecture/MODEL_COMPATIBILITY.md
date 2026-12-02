@@ -17,7 +17,7 @@
 | 模型 | 文件 | 大小（字节） | SHA-256 | 状态 |
 | --- | --- | --- | --- | --- |
 | Whisper large-v3-turbo | `ggml-large-v3-turbo-q5_0.bin` | 574,041,195 | `394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2` | 已实测；默认 |
-| Whisper large-v3 | `ggml-large-v3-q5_0.bin` | 1,081,140,203 | 待实测 | 下载暂禁用 |
+| Whisper large-v3 | `ggml-large-v3-q5_0.bin` | 1,081,140,203 | `d75795ecff3f83b5faa89d1900604ad8c780abd5739fae406de19f23ecd98ad1` | 已实测；可选（未跑识别） |
 | HTDemucs（AI 人声分离） | `htdemucs.ort` | 209,884,896 | `09dc165512d8ef7480bcb2cacea9dda82d571f8dbf421d8c44a2ca5568bec729` | 已实测分离；可选 |
 
 来源：Whisper `https://huggingface.co/ggerganov/whisper.cpp`；HTDemucs `https://huggingface.co/gentij/htdemucs-ort`（`hf-mirror.com` 只作为传输镜像，校验值相同）。
