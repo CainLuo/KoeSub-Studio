@@ -12,6 +12,8 @@ KoeSub Studio 是一个本地优先的桌面工具：**导入视频 → 用 FFmp
 
 **v0.1 核心链路 — `IN_PROGRESS`（代码完成，真实识别与 macOS GPU 推理已实测；等待人工界面走查）。**
 
+自动化测试：前端 15 文件 / 90 项（含 5 个 jsdom 页面测试）、Rust 88 passed / 4 ignored；`.github/workflows/ci.yml` 在 `macos-latest` 与 `windows-latest` 跑测试与构建，`.github/workflows/build.yml` 产 `.dmg` / NSIS `.exe`（均未在 GitHub 上跑过）。
+
 已完成：whisper.cpp CLI 适配（检测、音轨提取、可关闭的人声加强、可选 HTDemucs AI 人声分离、进度、取消、JSON 解析）、识别结果落库、原文校对与双语编辑（`chinese` / `status` 回写）、本地 llama.cpp + Qwen3-4B 整项目翻译（分批 JSON、失败不写入）、逐条确认校对、日中双语 SRT / TXT 导出、四个页面（工作台 / 结果 / 模型 / 设置）、FFmpeg / llama.cpp 一键安装、模型下载器。
 
 macOS 端 GPU 已实测（2026-12-02）：Whisper turbo 默认走 Metal（`-ng` 对比 encode 快 10.7 倍），Qwen3-4B 的 37/37 层卸载到 MTL0（prompt 489 vs 82.5 tok/s、生成 47.3 vs 26.0 tok/s），单批 8 条翻译 8/8 解析成功。
@@ -64,7 +66,7 @@ cargo test --lib
 cargo build --lib
 ```
 
-最低验证：`npx tsc -b`、`npm run build`、`cargo test --lib`、`cargo build --lib`，结果写入 `TEST_REPORT.md`。
+最低验证：`npx tsc -b`、`npm run build`、`cargo test --lib`、`cargo build --lib`，结果写入 `TEST_REPORT.md`。前端覆盖率用 `npm run test:coverage`（只统计被测试导入的模块）。
 
 ## 5. 目录约定
 

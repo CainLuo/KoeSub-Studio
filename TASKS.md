@@ -1,14 +1,23 @@
 # TASKS
 
-> 更新时间：2026-12-02
+> 更新时间：2026-12-03
 > 当前阶段：**v0.1 核心识别链路**
-> 状态：**IN_PROGRESS**（代码完成，构建与测试通过；真实日语识别已实测；macOS 上识别与翻译的 GPU 路径已用真实权重实测；界面等待人工走查）
+> 状态：**IN_PROGRESS**（代码完成，构建与测试通过；真实日语识别已实测；macOS 上识别与翻译的 GPU 路径已用真实权重实测；自动化测试补到 15 文件 / 90 项前端 + 88 项 Rust；CI 已写但未在 GitHub 跑过；界面等待人工走查）
 > 验收状态（已验证 / 待人工）：见 [`docs/verification/MACOS_V0_1.md`](docs/verification/MACOS_V0_1.md)
 
 ## 当前结论
 
 产品已收敛为一条链路：**导入视频 → FFmpeg 提取并加强人声（可关）或 AI 分离人声（可选）→ 本机 whisper.cpp 识别日语 → 本机 Qwen3-4B 翻译 → 人工校对 → 导出日中双语字幕**。
 实验室、强制对齐、VAD、仪表盘、命令面板、播放器与演示数据已删除。
+
+## 2026-12-03 测试基建：UI 测试 + macOS/Windows CI
+
+- 前端新增 5 个 jsdom 页面测试（`HomePage` 4、`ModelCenterPage` 3、`RuntimesPanel` 4、`NewProjectModal` 4、`SettingsPage` 3），并补回 `modelStore`（8）与 `projectStore`（8）两份被删掉的 store 测试；`vitest.config.ts` 扩到 `*.test.tsx` + `src/test/setup.ts`。
+- Rust 补 `project_commands`（4：建项目 → 列表、存 cues 刷新计数、短列表删除、无字幕空列表）与 `asr`（未知声道按立体声）。
+- 新增 `.github/workflows/ci.yml`（mac + Windows 矩阵跑测试/类型/构建/`cargo test --lib`/`cargo build --lib`）与 `.github/workflows/build.yml`（macOS `.dmg` + Windows NSIS `.exe`，未签名）。
+- 新增 `npm run test:coverage`（`@vitest/coverage-v8`）：All files 71.64% stmts / 71.19% lines。
+- 验证：`npx tsc -b` 0、`npm test` **15 文件 / 90 passed**、`npm run build` 0（347.08 kB / gzip 109.06 kB）、`cargo test --lib` **88 passed / 4 ignored**、`cargo build --lib` 0。
+- 未验证：**workflows 尚未在 GitHub 上运行**（Windows 编译/测试与 `.exe`/`.dmg` 打包结果未知）；打包产物未打开；Rust 行覆盖率未测。细节见 `TEST_REPORT.md` §24。
 
 ## 2026-12-02 复审：GPU 改动收敛成一个 commit
 

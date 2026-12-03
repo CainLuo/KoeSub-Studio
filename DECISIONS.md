@@ -350,3 +350,17 @@
 - **影响**：macOS 上三条链路都不再抢 CPU 核；显存 / 统一内存需要容纳 2.3 GB 的 Qwen3-4B 与 210 MB 的 HTDemucs。实测 HTDemucs 走 CoreML 比 4 线程 CPU 略慢（5 秒合成立体声：CoreML 预热后 39.4 秒，CPU 32.4 秒，首次 CoreML 还要 106 秒做模型特化），这是「让出 CPU」的代价，不是速度优化；需要更快时可设 `STEMMER_EP_DISABLE=coreml` 回到 CPU。
 - **Windows / Linux 按需下载（2026-12-01 补记）**：`src-tauri/src/gpu.rs` 按 OS 探测显卡（Windows `Win32_VideoController`、Linux `/sys/class/drm/*/device/vendor` 的 PCI ID、macOS `system_profiler`），优先离散卡：NVIDIA→CUDA，AMD/Intel→Vulkan，无识别卡→CPU 包。`runtimes.rs` 的 `asset_for(component, os, arch, backend)` 会把 GPU 构建当成优化：目录里没有对应 pin 时退到下一级（Vulkan→CPU），所以不会把平台报成「不支持」。Vulkan 包已实测并 pin（39,399,534 B，SHA-256 `36c21a6…826`）；CUDA 包（763 MB）尚未本地量测，NVIDIA 机器暂时走 Vulkan，量测完成后再加。混合卡机器只装一个后端（Vulkan 也能给 NVIDIA 用，必要时用 `-dev` 选卡）；不下载每个卡各一套，避免 800 MB 重复下载与两套引擎。
 - **替代方案（未采用）**：把翻译换成 `mlx-lm`（需 Python 与 MLX 权重）；为 Windows 直接填入 release 页面公布的摘要而不本地实测（违反 §3.1 数据诚实）；用 `-ngl 0` 保持 CPU（正是用户拒绝的行为）。
+
+## ADR-033：测试分层与 GitHub Actions（macOS + Windows）
+
+- **背景**：项目此前只有 `cargo test --lib` 与 8 个 Vitest 纯逻辑测试，没有任何组件/页面测试，也没有 CI；`TESTING.md` 的 A 表仍指向已删除的实验室测试，Windows 侧从未编译或运行过。用户要求补齐 UI Test、单元测试与自动化测试，并要一个能产出 macOS `.dmg` 与 Windows `.exe` 的 GitHub Action。
+- **决策**：
+  1. **组件测试用 Testing Library + jsdom**：新增 `@testing-library/react` 16、`@testing-library/user-event` 14、`@testing-library/jest-dom` 6，`vitest.config.ts` 的 `include` 扩到 `*.test.tsx` 并加 `src/test/setup.ts`（jest-dom 匹配器 + `cleanup`）。测试只断言真实渲染出的文案与 `aria-*` 状态，不 mock 组件本身。
+  2. **不 mock 产品逻辑**：组件测试 mock 的是服务层（`asrService`、`projectService`、`modelService`、`runtimeService`、`dialogService`、`mediaService`、`settingsService`），store 与页面用真实实现，因此测试同时覆盖 store 的状态迁移。
+  3. **桌面选择器不绕过**：`NewProjectModal` 的路径输入是只读的，测试 mock `pickMediaFile` 并点击「选择文件」，不向只读输入框伪造 `change` 事件，否则测到的是用户做不到的操作。
+  4. **Rust 补命令层测试**：`project_commands` 用 `mock_app!` 的内存 SQLite 走「建项目 → 存 cues → 读回 → 计数」整条命令链；`asr` 补未知声道数按立体声处理。没有为真实进程（`whisper-cli` / `llama-server`）加假引擎，仍由人工验收。
+  5. **CI 分两个 workflow**：`.github/workflows/ci.yml` 在 `macos-latest` 与 `windows-latest` 上跑 `npm ci`、`npm test`、`npm run build`（含 `tsc -b`）、`cargo test --lib`、`cargo build --lib`；`.github/workflows/build.yml` 在手工触发或 `v*` 标签时分别产出 macOS `.dmg` 与 Windows NSIS `.exe`，用 `actions/upload-artifact` 上传。
+  6. **构建产物保持未签名**：没有签名身份与公证凭据，`.dmg` / `.exe` 不签名；macOS 首次打开需右键 → 打开。workflow 不注入任何密钥。
+  7. **覆盖率只接前端**：`@vitest/coverage-v8` + `npm run test:coverage`。Rust 行覆盖率需要 `cargo-llvm-cov`，未安装也不进 CI（避免拖慢矩阵），需要时本地运行。
+- **影响**：新增 29 个 dev 依赖包（均只用于测试）、5 个 `.test.tsx`、2 个 store 测试、CI 与打包 workflow；前端测试从 56 增至 90、Rust 从 92 个测试属性中 88 个本地跑到。CI 会在 Windows 上真实编译 `cfg(windows)` 分支，但本机无法预先验证，因此 Windows 结果以第一次 CI 日志为准。macOS 的 WebView 无法用 tauri-driver 自动化，macOS 界面验证仍是 jsdom 组件测试 + 人工走查（与 ADR-020 的验证边界一致）。
+- **替代方案（未采用）**：Playwright / Cypress（Tauri 的 WebView 不在浏览器里，macOS 没有 WebDriver，只能测 `npm run dev` 的浏览器预览，测不到桌面能力）；把 `TESTING.md` 的旧 A 项直接标成已通过（那些文件已删，等于伪造结果）；用 `cargo test` 全量跑 Windows 打包（需要额外工具链与更长 CI 时间，先用 `--lib` 守住逻辑）。

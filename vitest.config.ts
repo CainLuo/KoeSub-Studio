@@ -13,7 +13,9 @@ export default defineConfig({
     // The stores read `window.localStorage` and the services ask `isTauri()`,
     // so the tests need a DOM-shaped global, not plain Node.
     environment: "jsdom",
-    include: ["src/**/*.test.ts"],
+    // Component tests are `.test.tsx`; the plain ones stay `.test.ts`.
+    include: ["src/**/*.test.{ts,tsx}"],
+    setupFiles: ["src/test/setup.ts"],
     restoreMocks: true,
   },
 });

@@ -1023,3 +1023,35 @@ cargo test --lib --ignored network -> FAILED: Unable to connect ... connection t
 
 - 已实测 Windows Vulkan 包（39,399,534 B，SHA-256 `36c21a6f74695b573a9099cc78073d2b880e01c71faf43414c2bc3c1dea90826`），已 pin 入目录。
 - 探测代码在 `src-tauri/src/gpu.rs`：macOS `system_profiler`、Windows `Get-CimInstance Win32_VideoController`（`CREATE_NO_WINDOW`）、Linux `/sys/class/drm/*/device/vendor` 的 PCI ID。决策：先下 Vulkan（所有顯卡，NVIDIA 也能跑）或 NVIDIA 走 CUDA（待本地量测）；AMD/Intel 必然 Vulkan；探测不到卡则回退 CPU。目录里「没有对应 pin」时回退到 CPU 包（已验证），不会因找不到 CUDA 就报不支持。CUDA 包（763 MB，官方 b12843 release）仍待本地量测以确认 SHA-256，量测完成后再加入目录。
+
+## 2026-12-03 — 测试基建：UI 测试 + macOS/Windows CI
+
+### 24.1 新增
+
+- **前端测试配置**：`vitest.config.ts` 的 `include` 改为 `src/**/*.test.{ts,tsx}`，新增 `src/test/setup.ts`（`@testing-library/jest-dom/vitest` + 每个测试后 `cleanup`）。
+- **新增 devDependencies**：`@testing-library/react` 16、`@testing-library/user-event` 14、`@testing-library/jest-dom` 6、`@vitest/coverage-v8` 5（`npm audit` 0 漏洞）。理由见 `DECISIONS.md` ADR-033。
+- **Rust 补测**：`project_commands` 4 项（建项目 → 列表字段、存 cues 刷新 `cue_count`、较短列表删除被丢弃行、无字幕返回空列表）；`asr` 1 项（ffprobe 读不到声道数时按立体声提取对白）。
+- **前端 store 补测**：`modelStore.test.ts` 8 项（浏览器预览、只标记真实安装、`sha256: null` 拒绝、镜像 URL + 摘要、取消不抛错、失败标记、卸载重读、镜像重试）；`projectStore.test.ts` 8 项（读列表、预览不可用、导入置顶、迟到 cues 忽略、400 ms 合并写、写失败保留编辑、浏览器拒绝识别、识别后刷新并清进度）。这两份测试在 commit `245939b` 随实验室一并被删掉，本轮按现在的模型/项目链路重写。
+- **组件/UI 测试**：`HomePage` 4、`ModelCenterPage` 3、`RuntimesPanel` 4、`NewProjectModal` 4、`SettingsPage` 3（共 5 个文件 18 项）。`NewProjectModal` 走真实桌面选择器路径，不向只读输入框伪造 `change` 事件。
+- **CI**：`.github/workflows/ci.yml`（`macos-latest` + `windows-latest` 矩阵：`npm ci`、`npm test`、`npm run build`、`cargo test --lib`、`cargo build --lib`）；`.github/workflows/build.yml`（手工或 `v*` 标签：macOS 产 `.dmg`、Windows 产 NSIS `.exe`，上传 artifact）。
+- **覆盖率**：`npm run test:coverage` 使用 `@vitest/coverage-v8`。
+
+### 24.2 验证（本机 macOS 27.2.1 · Apple M2 Pro）
+
+| 检查 | 结果 |
+| --- | --- |
+| `npx tsc -b` | 退出码 0 |
+| `npm test` | **15 文件 / 90 passed**（原 8 文件 / 56） |
+| `npm run build` | 退出码 0（`index-BgSG_a3N.js` 347.08 kB / gzip 109.06 kB） |
+| `npm run test:coverage` | All files **71.64% stmts / 64.61% branch / 66.11% funcs / 71.19% lines** |
+| `cargo test --lib` | **88 passed / 0 failed / 4 ignored**（原 83 passed / 4 ignored） |
+| `cargo build --lib` | 退出码 0 |
+
+覆盖率最低的几处，都是只做 `invoke` 转发的服务：`asrService` 7.69%、`settingsService` 7.69%、`modelService` 19.23%、`projectService` 40%。这些模块的行为由 store / 命令层测试间接覆盖，见 `TESTING.md` B-01。
+
+### 24.3 未验证
+
+- **CI 未在 GitHub 上跑过**：仓库是本地提交，workflows 写好后尚未 push，因此 `windows-latest` 的编译与测试结果未知。Windows 侧首次实跑（含 `.msi` / NSIS 工具链）以 CI 日志为准，本轮不宣称通过。
+- **打包产物未打开**：只写了构建 workflow，本机未用它产出 `.dmg` / `.exe`，也未启动。
+- **Rust 行覆盖率未测**：未安装 `cargo-llvm-cov`，也没有进 CI。
+- **UI 测试只跑 jsdom**：没有真实 WebView；`NewProjectModal` 的桌面选择器被 mock，未点过真实系统对话框。

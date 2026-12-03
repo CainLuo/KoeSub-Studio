@@ -1,0 +1,72 @@
+name: Build bundles
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  macos-dmg:
+    name: macOS dmg
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - run: npm ci
+
+      # No signing identity is configured, so the dmg is unsigned and must be
+      # opened with right-click → Open on first launch.
+      - name: Build .app and .dmg
+        run: npm run tauri:build -- --bundles app,dmg
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: koesub-studio-macos-dmg
+          path: src-tauri/target/release/bundle/dmg/*.dmg
+          if-no-files-found: error
+          retention-days: 30
+
+  windows-exe:
+    name: Windows exe
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - run: npm ci
+
+      # NSIS is the .exe installer; MSI stays off on purpose so the artifact
+      # is the exe the store page promises.
+      - name: Build NSIS installer
+        run: npm run tauri:build -- --bundles nsis
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: koesub-studio-windows-exe
+          path: src-tauri/target/release/bundle/nsis/*.exe
+          if-no-files-found: error
+          retention-days: 30

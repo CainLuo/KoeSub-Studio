@@ -1006,6 +1006,15 @@ mod tests {
     }
 
     #[test]
+    fn an_unreadable_channel_count_is_treated_as_stereo() {
+        // ffprobe could not report the channels, so the safest default is the
+        // full dialogue chain the user asked for; mono only loses the centre.
+        let unknown = speech_filter(true, None).expect("enabled");
+        assert!(unknown.contains("dialoguenhance"));
+        assert!(unknown.contains("speechnorm"));
+    }
+
+    #[test]
     fn keeps_only_the_last_error_lines() {
         let text = (1..=10)
             .map(|index| format!("line {index}"))
