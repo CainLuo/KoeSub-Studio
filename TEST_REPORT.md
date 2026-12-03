@@ -1068,3 +1068,16 @@ cargo test --lib --ignored network -> FAILED: Unable to connect ... connection t
 已改：`ci.yml` 与 `build.yml` 的 `node-version: 22`，`package.json` 加 `engines.node: "^22.22.2 || ^24.15.0 || >=26.0.0"`（直接照抄 `jsdom@31` 声明的引擎范围，22 线取 22.22.2 而不是 `undici` 要求的 22.15）。**修复后尚未重跑 CI**，所以 Windows 的 Rust 编译与 NSIS 打包仍未验证。
 
 取日志的通道：GitHub REST 的 job 日志接口（`/actions/jobs/<id>/logs`）需要仓库管理权限，未认证请求只能读到 run/job 的结论（`conclusion` 与每一步的 `status`），读不到日志正文；页面 HTML 的日志是懒加载的。可行做法是 `brew install gh` + `gh auth login`，之后 `gh run view <run-id> --log-failed`。
+
+### 24.5 CI 第二次跑（run `47058075381` · commit `14c17b4`）
+
+| job | 结果 | 每一步 |
+| --- | --- | --- |
+| `Test (macos-latest)` | **success** | 7 `npm test`、8 `npm run build`、9 `cargo test --lib`、10 `cargo build --lib` 全部 success |
+| `Test (windows-latest)` | **failure** | 1–8 success，**9 `Rust unit tests` failure**，10 `cargo build --lib` skipped |
+
+Node 22 的修复有效：macOS 上前端 90 项、类型检查与构建、Rust 测试与构建首次全部在 CI 里跑通。Windows 的失败点从 `npm test` 前移到 `cargo test --lib`，说明前端在同一份代码下两个平台都正常。
+
+Windows 的具体错误未知：job 日志要仓库管理权限，未认证 REST 返回 `403 Must have admin rights`；本机用 `--target x86_64-pc-windows-msvc` 交叉检查，在 `ring` 的 C 编译阶段因缺 Windows SDK 头文件（`assert.h`）失败，属于本机工具链限制，不能作为项目结论。待办：`gh auth login` 后 `gh run view 47058075381 --log-failed`。
+
+同一次提交里修了一个 Windows 必现阻塞：`asr::find_binary` 用裸名查 `ffmpeg` / `whisper-cli` / `llama-server`，Windows 实际安装的是 `*.exe`，`is_file()` 恒为 false，即应用自己装好的运行环境也检测不到。现改为经 `executable_name()` 加 `EXE_SUFFIX`。验证：`cargo test --lib` 89 passed / 4 ignored、`cargo build --lib` 0。**未在 Windows 实机验证。**

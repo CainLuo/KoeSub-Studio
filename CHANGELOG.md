@@ -2,6 +2,18 @@
 
 所有重要变更记录在此。格式参考 Keep a Changelog，版本遵循语义化版本。
 
+## [Unreleased] — 2026-12-03（修复 Windows 找不到已安装的可执行文件）
+
+### 修复
+
+- `src-tauri/src/asr.rs`：`find_binary` 原来用裸名拼候选目录与 PATH（`ffmpeg` / `ffprobe` / `whisper-cli` / `llama-server`），而 Windows 上装出来的是 `*.exe`，所以设置页装完 FFmpeg / llama.cpp 之后仍然报「找不到」。现在统一经 `executable_name()` 加上 `std::env::consts::EXE_SUFFIX`（macOS / Linux 为空，行为不变）。
+- `whisper-cli` 缺失时的错误提示改用 `runtimes::WHISPER_INSTALL_HINT`，Windows 不再只得到 macOS 的 `brew` 建议。
+
+### 验证
+
+- `cargo test --lib` 89 passed / 4 ignored（新增 `asr::tests::a_bare_name_gains_the_platform_suffix`），`cargo build --lib` 退出码 0。
+- **未在 Windows 实机验证**：本机无法运行 Windows，只验证了 macOS 上后缀为空时的原有行为。
+
 ## [Unreleased] — 2026-12-01（三处推理默认走 GPU）
 
 ### 变更

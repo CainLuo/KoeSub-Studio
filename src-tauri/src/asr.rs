@@ -209,18 +209,26 @@ fn candidate_dirs<R: Runtime>(app: &AppHandle<R>, runtime_id: &str) -> Vec<PathB
     roots
 }
 
+/// The file name a program actually has on this platform. Callers pass the bare
+/// name (`ffmpeg`, `whisper-cli`); Windows needs the `.exe` the catalogue and the
+/// installer both use, otherwise every lookup misses a program that is installed.
+fn executable_name(name: &str) -> String {
+    format!("{name}{}", std::env::consts::EXE_SUFFIX)
+}
+
 /// Finds an executable without trusting a single fixed location. The app's own
 /// runtime directory wins, then Homebrew, then PATH.
 pub fn find_binary<R: Runtime>(app: &AppHandle<R>, runtime_id: &str, name: &str) -> Option<PathBuf> {
+    let file = executable_name(name);
     for directory in candidate_dirs(app, runtime_id) {
-        let path = directory.join(name);
+        let path = directory.join(&file);
         if path.is_file() {
             return Some(path);
         }
     }
     let path = std::env::var_os("PATH")?;
     std::env::split_paths(&path)
-        .map(|directory| directory.join(name))
+        .map(|directory| directory.join(&file))
         .find(|candidate| candidate.is_file())
 }
 
@@ -654,7 +662,7 @@ pub async fn transcribe_project<R: Runtime>(
 
     let settings = read_settings(database.inner())?;
     let whisper = find_binary(&app, "whisper-cpp", "whisper-cli").ok_or_else(|| {
-        "找不到 whisper-cli。macOS 可在终端运行 brew install whisper.cpp 后重新检测。".to_string()
+        format!("找不到 whisper-cli。{}", crate::runtimes::WHISPER_INSTALL_HINT)
     })?;
     let ffmpeg = find_binary(&app, "ffmpeg", "ffmpeg")
         .ok_or_else(|| "找不到 FFmpeg。请到设置页安装 FFmpeg 后再识别。".to_string())?;
@@ -920,6 +928,17 @@ pub fn cancel_transcription(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_bare_name_gains_the_platform_suffix() {
+        // On Windows the installed file is `ffmpeg.exe`; on macOS/Linux the
+        // suffix is empty, so this is `ffmpeg`.
+        assert_eq!(
+            executable_name("ffmpeg"),
+            format!("ffmpeg{}", std::env::consts::EXE_SUFFIX)
+        );
+        assert!(executable_name("whisper-cli").starts_with("whisper-cli"));
+    }
 
     #[test]
     fn parses_offsets_in_milliseconds_and_trims_text() {

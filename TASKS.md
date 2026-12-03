@@ -2,13 +2,20 @@
 
 > 更新时间：2026-12-03
 > 当前阶段：**v0.1 核心识别链路**
-> 状态：**IN_PROGRESS**（代码完成，构建与测试通过；真实日语识别已实测；macOS 上识别与翻译的 GPU 路径已用真实权重实测；自动化测试补到 15 文件 / 90 项前端 + 88 项 Rust；CI 首跑失败已定位为 Node 版本不兼容并改为 Node 22，等待重跑；界面等待人工走查）
+> 状态：**IN_PROGRESS**（代码完成，构建与测试通过；真实日语识别已实测；macOS 上识别与翻译的 GPU 路径已用真实权重实测；自动化测试补到 15 文件 / 90 项前端 + 89 项 Rust；CI 第二次跑 macOS 全绿、Windows 停在 `cargo test --lib` 且日志需认证未定位；Windows 端可执行文件名已修，等待实机；界面等待人工走查）
 > 验收状态（已验证 / 待人工）：见 [`docs/verification/MACOS_V0_1.md`](docs/verification/MACOS_V0_1.md)
 
 ## 当前结论
 
 产品已收敛为一条链路：**导入视频 → FFmpeg 提取并加强人声（可关）或 AI 分离人声（可选）→ 本机 whisper.cpp 识别日语 → 本机 Qwen3-4B 翻译 → 人工校对 → 导出日中双语字幕**。
 实验室、强制对齐、VAD、仪表盘、命令面板、播放器与演示数据已删除。
+
+## 2026-12-03 CI 第二次跑 + Windows 可执行文件名修复
+
+- run `47058075381`（commit `14c17b4`）：**`Test (macos-latest)` 全绿**——`npm test` 90 项、`tsc -b`+`vite build`、`cargo test --lib`、`cargo build --lib` 全部 success。Node 22 的修复有效。
+- **`Test (windows-latest)` 停在 `Rust unit tests`**，第 10 步 `cargo build --lib` 与打包因此未跑。日志正文要仓库管理权限（未认证 REST 返回 `403 Must have admin rights`），尚无结论；本机用 `--target x86_64-pc-windows-msvc` 交叉检查也在 `ring` 的 C 编译阶段因缺 Windows SDK 头文件失败，那是本机工具链问题，不能当成项目结论。下一次第一件事：装 `gh` 认证后 `gh run view 47058075381 --log-failed` 读 Windows 的失败断言。
+- 顺手修掉一个 Windows 必现阻塞：`asr::find_binary` 用裸名（`ffmpeg` / `whisper-cli` / `llama-server`）拼接候选目录与 PATH，而 Windows 上安装出来的是 `*.exe`，于是「设置页装好 FFmpeg / llama.cpp、模型页下完权重」之后仍然报找不到——因为 `is_file()` 永远为 false。现在统一经 `executable_name()` 加 `std::env::consts::EXE_SUFFIX`，macOS/Linux 后缀为空、行为不变。`whisper-cli` 缺失的提示也改用 `runtimes::WHISPER_INSTALL_HINT`，不再只教 macOS 的 `brew`。
+- 验证：`cargo test --lib` **89 passed / 4 ignored**（新增 `a_bare_name_gains_the_platform_suffix`）、`cargo build --lib` 退出码 0。Windows 实机仍未跑。
 
 ## 2026-12-03 CI 首跑：`npm test` 在两个平台同时崩，已定位并修复
 
