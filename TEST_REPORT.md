@@ -1051,7 +1051,20 @@ cargo test --lib --ignored network -> FAILED: Unable to connect ... connection t
 
 ### 24.3 未验证
 
-- **CI 未在 GitHub 上跑过**：仓库是本地提交，workflows 写好后尚未 push，因此 `windows-latest` 的编译与测试结果未知。Windows 侧首次实跑（含 `.msi` / NSIS 工具链）以 CI 日志为准，本轮不宣称通过。
+- **CI 首跑失败，修复后未重跑**：见 §24.4，两个平台都卡在 `Frontend unit tests`（Node 20 与 `undici@8` 不兼容），`cargo test` / `cargo build` / Windows NSIS 打包至今没有任何 CI 结论。
 - **打包产物未打开**：只写了构建 workflow，本机未用它产出 `.dmg` / `.exe`，也未启动。
 - **Rust 行覆盖率未测**：未安装 `cargo-llvm-cov`，也没有进 CI。
 - **UI 测试只跑 jsdom**：没有真实 WebView；`NewProjectModal` 的桌面选择器被 mock，未点过真实系统对话框。
+
+### 24.4 CI 首跑结果（run `47026476985` · commit `f346b10`）
+
+| job | 结果 | 停在哪一步 |
+| --- | --- | --- |
+| `Test (macos-latest)` | **failure** | 第 7 步 `Frontend unit tests`，其后的类型/构建/`cargo test`/`cargo build` 全部 skipped |
+| `Test (windows-latest)` | **failure** | 同上 |
+
+失败原因（本机用干净 clone 复现，不是从 CI 日志读到的）：CI 的 Node 20 下 `jsdom@31 → undici@8.14` 在 import 阶段访问 `zlib.createZstdDecompress`（Node 22.15+ 才有），报 `TypeError: Cannot read properties of undefined (reading 'bind')`；15 个测试文件全部 `Failed to start forks worker`，汇总为 `Test Files no tests / Tests no tests / Errors 15`。同一份代码改用 Node 22 跑：**15 文件 / 90 passed**，与本机 Node 24 结果一致。
+
+已改：`ci.yml` 与 `build.yml` 的 `node-version: 22`，`package.json` 加 `engines.node: "^22.22.2 || ^24.15.0 || >=26.0.0"`（直接照抄 `jsdom@31` 声明的引擎范围，22 线取 22.22.2 而不是 `undici` 要求的 22.15）。**修复后尚未重跑 CI**，所以 Windows 的 Rust 编译与 NSIS 打包仍未验证。
+
+取日志的通道：GitHub REST 的 job 日志接口（`/actions/jobs/<id>/logs`）需要仓库管理权限，未认证请求只能读到 run/job 的结论（`conclusion` 与每一步的 `status`），读不到日志正文；页面 HTML 的日志是懒加载的。可行做法是 `brew install gh` + `gh auth login`，之后 `gh run view <run-id> --log-failed`。

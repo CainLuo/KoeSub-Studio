@@ -2,13 +2,21 @@
 
 > 更新时间：2026-12-03
 > 当前阶段：**v0.1 核心识别链路**
-> 状态：**IN_PROGRESS**（代码完成，构建与测试通过；真实日语识别已实测；macOS 上识别与翻译的 GPU 路径已用真实权重实测；自动化测试补到 15 文件 / 90 项前端 + 88 项 Rust；CI 已写但未在 GitHub 跑过；界面等待人工走查）
+> 状态：**IN_PROGRESS**（代码完成，构建与测试通过；真实日语识别已实测；macOS 上识别与翻译的 GPU 路径已用真实权重实测；自动化测试补到 15 文件 / 90 项前端 + 88 项 Rust；CI 首跑失败已定位为 Node 版本不兼容并改为 Node 22，等待重跑；界面等待人工走查）
 > 验收状态（已验证 / 待人工）：见 [`docs/verification/MACOS_V0_1.md`](docs/verification/MACOS_V0_1.md)
 
 ## 当前结论
 
 产品已收敛为一条链路：**导入视频 → FFmpeg 提取并加强人声（可关）或 AI 分离人声（可选）→ 本机 whisper.cpp 识别日语 → 本机 Qwen3-4B 翻译 → 人工校对 → 导出日中双语字幕**。
 实验室、强制对齐、VAD、仪表盘、命令面板、播放器与演示数据已删除。
+
+## 2026-12-03 CI 首跑：`npm test` 在两个平台同时崩，已定位并修复
+
+- GitHub Actions `CI` 首跑（run `47026476985`，commit `f346b10`）两个平台都失败，且都停在 `Frontend unit tests`，后面的类型检查、`cargo test`、`cargo build` 全被跳过——所以 Windows 的 Rust 编译与 NSIS 打包仍无任何结论。
+- 根因不是测试代码：CI 用 Node 20，而 `jsdom@31` 依赖的 `undici@8.14` 在 import 阶段调用 `zlib.createZstdDecompress`（Node 22.15+ 才存在），报 `TypeError: Cannot read properties of undefined (reading 'bind')`，于是 15 个测试文件全部 `Failed to start forks worker`、`Tests no tests`。
+- 复现方式：干净 clone + `npm ci` + 用 Node 20 跑 vitest（本机默认 Node 24，所以本地一直是绿的）；同一份代码换 Node 22 立刻 **15 文件 / 90 passed**。
+- 修复：`ci.yml` 与 `build.yml` 的 `node-version` 由 20 改为 22，`package.json` 加 `engines.node: "^22.22.2 || ^24.15.0 || >=26.0.0"`（取 `jsdom@31` 声明的下界，比 `undici` 要求的 22.15 更严）。
+- 取日志的办法：`brew install gh` 后 `gh auth login`，即可用 `gh run view <run-id> --log-failed` 把失败步骤日志落到本地，`gh run download <run-id>` 取 artifact。
 
 ## 2026-12-03 测试基建：UI 测试 + macOS/Windows CI
 

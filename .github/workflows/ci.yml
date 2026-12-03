@@ -20,9 +20,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # jsdom 31 depends on undici 8, whose decompress interceptor reaches for
+      # zlib.createZstdDecompress at import time. That binding only exists from
+      # Node 22.15 on, so Node 20 makes every Vitest worker die before it runs
+      # a single test file. jsdom itself declares ^22.22.2 || ^24.15.0 || >=26
+      # (same as package.json engines), so setup-node's latest 22.x is used.
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: npm
 
       - uses: dtolnay/rust-toolchain@stable

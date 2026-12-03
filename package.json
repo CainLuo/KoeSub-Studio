@@ -4,6 +4,9 @@
   "version": "0.1.0",
   "description": "KoeSub Studio — 本地优先的 AI 日语双语字幕工作站",
   "type": "module",
+  "engines": {
+    "node": "^22.22.2 || ^24.15.0 || >=26.0.0"
+  },
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
