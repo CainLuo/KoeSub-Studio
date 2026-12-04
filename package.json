@@ -1,7 +1,7 @@
 {
   "name": "koesub-studio",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "KoeSub Studio — 本地优先的 AI 日语双语字幕工作站",
   "type": "module",
   "engines": {

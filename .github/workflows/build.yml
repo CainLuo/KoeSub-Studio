@@ -63,6 +63,15 @@ jobs:
 
       - run: npm ci
 
+      # ort-sys 2.0.0-rc.11 (pulled in by stem-splitter-core 1.2.0) expects the
+      # cargo build-dir subdirectories to exist before its build script links
+      # ONNX Runtime. Under Rust's current build-dir layout nothing creates
+      # target/<profile>/build/{examples,deps} on a fresh runner, so the
+      # Windows link step fails. Pre-create them before cargo runs.
+      - name: Pre-create ort-sys build dirs
+        shell: bash
+        run: mkdir -p src-tauri/target/{debug,release}/build/{examples,deps}
+
       # NSIS is the .exe installer; MSI stays off on purpose so the artifact
       # is the exe the store page promises.
       - name: Build NSIS installer

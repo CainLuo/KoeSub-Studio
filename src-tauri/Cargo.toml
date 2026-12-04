@@ -1,6 +1,6 @@
 [package]
 name = "koesub-studio"
-version = "0.1.0"
+version = "0.1.1"
 description = "KoeSub Studio — local-first AI Japanese subtitle workstation"
 authors = ["KoeSub Studio"]
 edition = "2021"

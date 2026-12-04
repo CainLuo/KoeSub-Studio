@@ -1,5 +1,13 @@
 # TEST REPORT
 
+## 2026-12-04 — Windows CI：预建 ort-sys 的 build-dir（v0.1.1）
+
+- 问题：`ci.yml` 的 `Test (windows-latest)` 第二次跑（run `47058075381`）停在 `cargo test --lib`，`build.yml` 的 `windows-exe` 从未产出 `.exe`。按 `ort-sys` 2.0.0-rc.11 的已知问题定位：它的构建脚本（经 `stem-splitter-core` 1.2.0 引入）在当前 Rust 的 build-dir 布局下假定 `target/<profile>/build/{examples,deps}` 已经存在，全新 Windows runner 上没有任何东西创建它们，链接 ONNX Runtime 时失败。
+- 修复：`ci.yml` 在 `cargo test --lib` 之前、`build.yml` 在 `tauri:build` 之前各加一步 `mkdir -p src-tauri/target/{debug,release}/build/{examples,deps}`。两步都显式 `shell: bash`（Windows runner 默认 PowerShell，`-p` 和 brace 展开都不认）；`ci.yml` 的这一步加 `if: runner.os == 'Windows'`，macOS 分支行为不变。
+- 版本：`package.json`、`package-lock.json`、`src-tauri/Cargo.toml`、`src-tauri/Cargo.lock`、`src-tauri/tauri.conf.json` 由 `0.1.0` 升到 `0.1.1`，与发布 tag 对齐；否则 NSIS 产物文件名仍是 `0.1.0`。
+- 本机验证：`npx tsc -b` 退出码 0；`npm run build` 退出码 0（`dist/assets/index--b4VkPdM.js` 347.08 kB / gzip 109.06 kB）。
+- 未验证：本机是 macOS，跑不了 Windows runner；本轮只改 CI 步骤与版本号，Rust 代码未动，因此 `cargo test --lib` / `cargo build --lib` 未重跑。Windows 是否真的修好、NSIS 是否产出 `.exe`，要等 tag `v0.1.1` 触发的 `Build bundles` 跑完才有结论。`gh auth status` 显示未登录，本轮无法读 run 日志或下载 artifact，结论来自上游已知问题而不是本轮从 CI 日志确认的。
+
 ## 2026-12-02 — large-v3 权重 SHA-256 实测
 
 - 来源：`https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-q5_0.bin`（`curl -fL`，退出码 0）

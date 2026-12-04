@@ -1,14 +1,23 @@
 # TASKS
 
-> 更新时间：2026-12-03
+> 更新时间：2026-12-04
 > 当前阶段：**v0.1 核心识别链路**
-> 状态：**IN_PROGRESS**（代码完成，构建与测试通过；真实日语识别已实测；macOS 上识别与翻译的 GPU 路径已用真实权重实测；自动化测试补到 15 文件 / 90 项前端 + 89 项 Rust；CI 第二次跑 macOS 全绿、Windows 停在 `cargo test --lib` 且日志需认证未定位；Windows 端可执行文件名已修，等待实机；界面等待人工走查）
+> 状态：**IN_PROGRESS**（代码完成，构建与测试通过；真实日语识别已实测；macOS 上识别与翻译的 GPU 路径已用真实权重实测；自动化测试 15 文件 / 90 项前端 + 89 项 Rust；CI 第二次跑 macOS 全绿、Windows 停在 `cargo test --lib`；已按 `ort-sys` build-dir 已知问题在 cargo 前补 `mkdir` 步骤并升到 `v0.1.1`，等 tag 触发的 `Build bundles` 验证；Windows 可执行文件名已修，等待实机；界面等待人工走查）
 > 验收状态（已验证 / 待人工）：见 [`docs/verification/MACOS_V0_1.md`](docs/verification/MACOS_V0_1.md)
 
 ## 当前结论
 
 产品已收敛为一条链路：**导入视频 → FFmpeg 提取并加强人声（可关）或 AI 分离人声（可选）→ 本机 whisper.cpp 识别日语 → 本机 Qwen3-4B 翻译 → 人工校对 → 导出日中双语字幕**。
 实验室、强制对齐、VAD、仪表盘、命令面板、播放器与演示数据已删除。
+
+## 2026-12-04 v0.1.1：Windows CI 补 ort-sys 的 build-dir
+
+- 定位（按 `ort-sys` 2.0.0-rc.11 + 当前 Rust build-dir 布局的已知问题）：`ort-sys`（由 `stem-splitter-core` 1.2.0 引入）的构建脚本假定 `src-tauri/target/<profile>/build/{examples,deps}` 已存在，全新 Windows runner 上没人创建，链接 ONNX Runtime 时失败。**这个结论来自该 crate 的已知问题，不是本轮从 CI 日志确认的**——`gh auth status` 仍是未登录，`Test (windows-latest)` 的失败断言依旧没读到。
+- 改动：`ci.yml`（`cargo test --lib` 之前，`if: runner.os == 'Windows'`）与 `build.yml`（`windows-exe` job，`tauri:build` 之前）各加一步 `mkdir -p src-tauri/target/{debug,release}/build/{examples,deps}`；两步都 `shell: bash`，因为 Windows runner 默认的 PowerShell 不认 `-p` 与 brace 展开。macOS 分支不加这一步，行为不变。
+- 版本升到 `0.1.1`：`package.json` / `package-lock.json`、`src-tauri/Cargo.toml` / `Cargo.lock`、`src-tauri/tauri.conf.json`，让 tag `v0.1.1` 打出来的 NSIS 文件名也是 `0.1.1`（预期 `KoeSub Studio_0.1.1_x64-setup.exe`）。
+- 验证：`npx tsc -b` 退出码 0、`npm run build` 退出码 0（347.08 kB / gzip 109.06 kB）。
+- 未验证：Windows 实机与 CI；`cargo test --lib` / `cargo build --lib` 本轮未重跑（Rust 代码未改，只改了版本号与 workflow）。
+- 下一次第一件事：`gh auth login` 后看 tag `v0.1.1` 的 `Build bundles` 两个 job；若 `windows-exe` 仍失败，先读它的失败步骤再改，不要继续猜。
 
 ## 2026-12-03 CI 第二次跑 + Windows 可执行文件名修复
 

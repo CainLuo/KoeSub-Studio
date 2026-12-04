@@ -46,6 +46,16 @@ jobs:
       - name: Type check and production build
         run: npm run build
 
+      # ort-sys 2.0.0-rc.11 (pulled in by stem-splitter-core 1.2.0) expects the
+      # cargo build-dir subdirectories to exist before its build script links
+      # ONNX Runtime. Under Rust's current build-dir layout nothing creates
+      # target/<profile>/build/{examples,deps} on a fresh runner, so the
+      # Windows link step fails. Pre-create them before cargo runs.
+      - name: Pre-create ort-sys build dirs
+        if: runner.os == 'Windows'
+        shell: bash
+        run: mkdir -p src-tauri/target/{debug,release}/build/{examples,deps}
+
       - name: Rust unit tests
         working-directory: src-tauri
         run: cargo test --lib

@@ -2,6 +2,23 @@
 
 所有重要变更记录在此。格式参考 Keep a Changelog，版本遵循语义化版本。
 
+## [0.1.1] — 2026-12-04（修复 Windows CI：ort-sys 缺 build-dir）
+
+### 修复
+
+- `ort-sys` 2.0.0-rc.11（经 `stem-splitter-core` 1.2.0 引入）的构建脚本假定 cargo 的 `target/<profile>/build/{examples,deps}` 已存在，在当前 Rust 的 build-dir 布局下全新的 Windows runner 上没有任何东西创建它，链接 ONNX Runtime 时失败——`ci.yml` 的 `Test (windows-latest)` 停在 `cargo test --lib`，`build.yml` 的 `windows-exe` 从未产出 `.exe`。两个 workflow 现在都在 cargo 之前显式执行 `mkdir -p src-tauri/target/{debug,release}/build/{examples,deps}`（`shell: bash`，因为 Windows runner 的默认 PowerShell 不认 `-p` 与 brace 展开；`ci.yml` 里另加 `if: runner.os == 'Windows'`）。
+- 版本号升到 `0.1.1`（`package.json`、`package-lock.json`、`src-tauri/Cargo.toml`、`Cargo.lock`、`tauri.conf.json`），与 tag `v0.1.1` 对齐；NSIS 产物因此预期名为 `KoeSub Studio_0.1.1_x64-setup.exe`。
+- 本版本同时包含 2026-12-03 的 Windows 可执行文件名修复（`executable_name()` 加 `EXE_SUFFIX`），细节见下一条。
+
+### 验证
+
+- `npx tsc -b` 退出码 0；`npm run build` 退出码 0（347.08 kB / gzip 109.06 kB）。
+
+### 未验证 / 限制
+
+- Windows 上是否真的修好：本机只有 macOS，结论来自该 crate 的已知问题，要等 tag `v0.1.1` 触发的 `Build bundles` 跑完才算验证；`gh` 未登录，本轮读不到 CI 日志，也下载不了 artifact。
+- `cargo test --lib` / `cargo build --lib` 本轮未重跑：Rust 代码未改，只改了版本号与 workflow。
+
 ## [Unreleased] — 2026-12-03（修复 Windows 找不到已安装的可执行文件）
 
 ### 修复
