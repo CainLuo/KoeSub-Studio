@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import type { Project, SubtitleCue, TranscriptionProgress } from "@/domain/types";
+import { toSubtitleCues, type ImportedCue } from "@/domain/importSubtitles";
 import {
   canTranscribe,
   cancelTranscription,
@@ -8,9 +9,14 @@ import {
 } from "@/services/asrService";
 import {
   createProjectRecord,
+  deleteProjectRecord,
+  importProjectCues,
+  listDeletedProjects,
   listProjects,
   loadProjectCues,
   PersistenceUnavailableError,
+  renameProjectRecord,
+  restoreProjectRecord,
   saveProjectCues,
 } from "@/services/projectService";
 
@@ -37,10 +43,22 @@ interface ProjectState {
   }) => Promise<Project>;
   transcribe: (projectId: string) => Promise<void>;
   cancel: (projectId: string) => Promise<void>;
-  /** Edits the Japanese, translation or review status of one cue. */
+  /** Moves a project to the trash: the row, its cues and its reviews stay. */
+  removeProject: (projectId: string) => Promise<void>;
+  /** Projects in the trash, most recently deleted first. */
+  trash: Project[];
+  trashError: string | null;
+  loadTrash: () => Promise<void>;
+  /** Brings a trashed project back with its cues and review status. */
+  restoreProject: (projectId: string) => Promise<void>;
+  /** Replaces a project's cues with a parsed subtitle file. */
+  importSubtitleCues: (projectId: string, imported: ImportedCue[]) => Promise<number>;
+  /** Renames a project; an empty name is refused before writing. */
+  renameProject: (projectId: string, title: string) => Promise<void>;
+  /** Edits the text, timing or review status of one cue. */
   updateCue: (
     cueId: string,
-    patch: Partial<Pick<SubtitleCue, "japanese" | "chinese" | "status">>,
+    patch: Partial<Pick<SubtitleCue, "japanese" | "chinese" | "status" | "startMs" | "endMs">>,
   ) => void;
 }
 
@@ -116,6 +134,8 @@ export const useProjectStore = create<ProjectState>()((set, get) => ({
   persistenceError: null,
   cuesLoading: false,
   saveError: null,
+  trash: [],
+  trashError: null,
 
   hydrate: async () => {
     ensureProgressSubscription();
@@ -222,6 +242,60 @@ export const useProjectStore = create<ProjectState>()((set, get) => ({
 
   cancel: async (projectId) => {
     await cancelTranscription(projectId);
+  },
+
+  removeProject: async (projectId) => {
+    await deleteProjectRecord(projectId);
+    set((state) => ({
+      projects: state.projects.filter((project) => project.id !== projectId),
+      cues: state.activeProjectId === projectId ? [] : state.cues,
+      activeProjectId: state.activeProjectId === projectId ? "" : state.activeProjectId,
+    }));
+    // The trash is read back rather than assembled from the list that was just
+    // removed: what the database now holds is what the trash shows.
+    await get().loadTrash();
+  },
+
+  loadTrash: async () => {
+    try {
+      const trash = await listDeletedProjects();
+      set({ trash, trashError: null });
+    } catch (error) {
+      set({ trash: [], trashError: describeError(error) });
+    }
+  },
+
+  restoreProject: async (projectId) => {
+    await restoreProjectRecord(projectId);
+    await Promise.all([get().refreshProjects(), get().loadTrash()]);
+  },
+
+  importSubtitleCues: async (projectId, imported) => {
+    const cues = toSubtitleCues(imported, () => makeId("cue"));
+    if (cues.length === 0) {
+      throw new Error("没有可导入的字幕。");
+    }
+    const count = await importProjectCues(projectId, cues);
+    // Read the rows back instead of trusting the list that was just built: what
+    // the database stored is what the editor shows.
+    await get().refreshProjects();
+    if (get().activeProjectId === projectId) {
+      await get().loadProject(projectId);
+    }
+    return count;
+  },
+
+  renameProject: async (projectId, title) => {
+    const trimmed = title.trim();
+    if (!trimmed) throw new Error("项目名称不能为空。");
+    await renameProjectRecord(projectId, trimmed);
+    set((state) => ({
+      projects: state.projects.map((project) =>
+        project.id === projectId
+          ? { ...project, title: trimmed, updatedAt: new Date().toISOString() }
+          : project,
+      ),
+    }));
   },
 
   updateCue: (cueId, patch) => {

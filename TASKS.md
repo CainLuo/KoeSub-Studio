@@ -2,13 +2,42 @@
 
 > 更新时间：2026-12-04
 > 当前阶段：**v0.1 核心识别链路**
-> 状态：**IN_PROGRESS**（代码完成，构建与测试通过；真实日语识别已实测；macOS 上识别与翻译的 GPU 路径已用真实权重实测；自动化测试 15 文件 / 90 项前端 + 89 项 Rust；**v0.1.1 的 `Build bundles` 两个 job 全绿：Windows `.exe` artifact 8.33 MB、macOS `.dmg` 11.03 MB**；CI 的 `Test (windows-latest)` 仍停在 `cargo test --lib`，日志需认证未定位；Windows 可执行文件名已修，等待实机；界面等待人工走查）
+> 状态：**IN_PROGRESS**（代码完成，构建与测试通过；真实日语识别已实测；macOS 上识别与翻译的 GPU 路径已用真实权重实测；自动化测试 23 文件 / 174 项前端 + 106 项 Rust；**v0.1.1 的 `Build bundles` 两个 job 全绿：Windows `.exe` artifact 8.33 MB、macOS `.dmg` 11.03 MB**；CI 的 `Test (windows-latest)` 仍停在 `cargo test --lib`，日志需认证未定位；Windows 可执行文件名已修，等待实机；界面等待人工走查）
 > 验收状态（已验证 / 待人工）：见 [`docs/verification/MACOS_V0_1.md`](docs/verification/MACOS_V0_1.md)
 
 ## 当前结论
 
 产品已收敛为一条链路：**导入视频 → FFmpeg 提取并加强人声（可关）或 AI 分离人声（可选）→ 本机 whisper.cpp 识别日语 → 本机 Qwen3-4B 翻译 → 人工校对 → 导出日中双语字幕**。
 实验室、强制对齐、VAD、仪表盘、命令面板、播放器与演示数据已删除。
+
+## 2026-12-04 回收站与字幕导入：删掉的已校验项目可以找回（未发布，下一版 v0.2.0）
+
+回答「校验完的项目被删掉后怎么再校验」：原来删项目是硬删除，`cues` 由 schema 级联带走，应用里也没有任何字幕导入路径，只能重跑识别。本轮补两条回来的路。
+
+- 软删除 + 回收站（迁移 v4）：新增 `projects.deleted_at`；`db::projects::soft_delete` / `restore` / `list_deleted`，`list` 只返回 `deleted_at IS NULL`。删除项目改成打时间戳，字幕、译文与 `confirmed` 状态全部留在库里；`delete_project` 的文案改为「移到回收站」，工作台与结果页的确认框都说明可以恢复。工作台「视频项目」面板新增「回收站」入口（`TrashModal`），列出被删项目并逐个恢复；恢复后 `refreshProjects` + `loadTrash` 重新读库，不用本地列表猜。
+- 导入字幕：`domain/importSubtitles.ts` 解析 SRT（BOM/CRLF、缺省序号、行尾设置、多行文本）与 ASS/SSA（按 `[Events]` 的 `Format:` 行列名取 Start/End/Text，`Text` 必须是最后一列；`\N` 换行、`{}` override 块剔除）。语言由用户显式选择（仅日语 / 日中双语 / 仅中文）；双语按「第一行日文、其余中文」拆分，只有一行的双语块中文留空并计数，不复制日文冒充译文；时间码读不出的块计入 `skipped`，不修也不猜。结果页「导入字幕」对话框给出已读条数、跳过数、缺中文数与前 4 条预览，并在替换现有字幕前警告。
+- Rust：`subtitle_import::read_subtitle_file`（UTF-8，上限 8 MiB；UTF-16 与非 UTF-8 文件直接报错并给出「另存为 UTF-8」的下一步）与 `import_project_cues`（事务内先确认项目存在，再整表替换并 `mark_ready`；不写 `asr_models_json`，因为这次没有识别）。空导入被拒绝，缺项目报错且不写入。
+- 导入后的字幕一律 `needs_review`：字幕文件不携带审核状态，应用不替用户判定。
+- 测试：前端 22/141 → **23 文件 / 174 项**（新增 `importSubtitles.test.ts` 23 项；`projectStore` +5、`ProjectPage` +1、`HomePage` +2、`projectService` +2）；Rust 95 → **106 passed / 4 ignored**（软删除/恢复 2、回收站与恢复命令 2、`subtitle_import` 8）。
+- 验证：`npx tsc -b` 0、`npm run build` 0（`dist/assets/index-xryWsTQS.js` 377.69 kB / gzip 118.14 kB，CSS 37.96 / 7.56 kB）、`npx vitest run` 23 文件 / 174 项全过、`cargo test --lib` 106 passed / 4 ignored、`cargo build --lib` 0。
+- review（同日，直接改了代码）：`read_subtitle_file` 原来 `exists()` → `is_dir()` → `metadata()` 三次看同一个文件（还有 TOCTOU），改成一次 `metadata()`，按 `NotFound` 分派错误；SRT 与 ASS 对零长度字幕的判断原本不一致（ASS 允许 `end == start`），抽出 `cueRange` 统一跳过并计入 `skipped`；SRT 用 `textLines.every(trim)` 判空改为 `length === 0`（`trimmedLines` 已保证首尾无空行）；`projectStore.removeProject` 原来把刚删掉的本地对象塞进 `trash`（注释还写成「后端已经放好了」），改成删完重新 `loadTrash()` 读库；`trashError` 原来没有任何界面显示，读库失败会被画成「回收站是空的」，现在分开显示；导入对话框去掉多余的 `fileName` 状态（`detectSubtitleFormat` 只看路径后缀），两段警告从嵌套三元改成数组 join；Rust 侧删掉一条重复测试（手写事务的那条，命令测试走同一路径），并把「替换而非追加、不写 `asr_models_json`、不改 `duration_ms`」并进命令测试。
+- review 补的边界测试：SRT 短小数与点分隔（`,5` = 500 ms）、`00:60:00` 这类不可能的时钟、零长度块；ASS 厘秒与一位小数（`1.5` = 1500 ms）、零长度与读不出的时间、`Dialogue` 出现在 `Format` 之前、只有 `Format` 没有 `Dialogue`；双语三行时其余行全归中文；空列表导出空数组；Rust 侧 8 MiB 上限（超限不读）与 GBK 等非 UTF-8 文件报错并提示另存 UTF-8。
+- 未验证（review 后仍如此）：真实窗口里的文件选择、导入与回收站恢复未人工点击；只用本应用导出与手写的样例字幕验证过解析，没有用第三方字幕站的文件实测；ASS 的 `Text` 不在最后一列时明确拒绝，这类文件需先用 Aegisub 另存。
+- 仍未做：回收站没有「彻底删除」与自动清理，行会一直保留（字幕也一直在）；这是有意的，宁可占空间也不擅自删数据。
+
+## 2026-12-04 功能补齐：删项目、选模型、取消翻译、改时间轴、ASS / CRLF / 报告、批量导出（未发布，下一版 v0.2.0）
+
+把上一轮审计列出的 7 项产品缺口补齐；平台缺口中的 4 项仍受限于「没有可量测的构建产物」，见文末。
+
+- 删项目 / 重命名：`db::projects::delete` / `rename` + `project_commands::delete_project` / `rename_project`（空名与超 120 字先拒绝，删不存在的行报错）。删除靠 schema 的 `ON DELETE CASCADE` 带走字幕；视频文件不动。工作台每行有重命名与删除按钮，结果页标题栏也有；两个确认框都说清楚删的是数据库记录与 N 条字幕。
+- 选识别模型：`AppSettings.asrModelId`（`null` = 已安装的第一个），`asr::select_asr_file` 按它选 `model_files` 里 `category == "asr"` 的行；设置里选了但已卸载的模型回退到第一个已安装的，`asr_engine_status` 在 `hint` 里说明回退。设置 → 识别新增「识别模型」下拉，只列已校验的变体。
+- 取消翻译：结果页在翻译时显示「取消翻译」，调已有的 `cancel_translation`；当前批返回后停止，已写入的译文保留。
+- 时间轴编辑：每行开始/结束时间可改（`00:00:01,500` 或 `01:02.300`），`domain/timeline.ts` 先校验再写；无法解析或结束不晚于开始时提示原因并还原输入。
+- 导出：新 `ExportModal` 取代原来两个按钮。格式 SRT / ASS / TXT，语言日语 / 中文 / 双语，UTF-8 BOM，换行 LF / CRLF（默认取设置），文件名前缀（取设置），逐个另存或同一目录批量，覆盖前用 `plan_subtitle_export` 列出冲突再确认，可附 `report.txt`（条数、缺日语/中文、时间轴无效、重叠，全部实测自保存的字幕）。
+- 设置：新增「识别模型」「换行」「导出文件名前缀」；关于面板的版本号改为 `__APP_VERSION__`（由 `vite.config.ts` 从 `package.json` 注入，不再写死 `0.1.0`）。
+- 测试：前端 90 → **141 项 / 22 文件**（新增 `ass`、`timeline`、`exportReport`、`exportPlan`、`projectService` 与 `ProjectPage`、`ExportModal` 两个 jsdom 页面测试，扩展 `srt`、`projectStore`、`HomePage`）；Rust 89 → **95 项**（`db::projects` 删除/重命名 2、`project_commands` 删除/重命名/拒绝空名 3、`asr` 模型选择与回退 1）。
+- 验证：`npx tsc -b` 0、`npm run build` 0（`dist/assets/index-Cv5TTysc.js` 365.86 kB / gzip 114.78 kB）、`npx vitest run` **22 文件 / 141 项全过**、`cargo test --lib` **95 passed / 4 ignored**、`cargo build --lib` 0。
+- 未验证：真实窗口里点击目录选择 / 覆盖确认 / 重命名 / 删除（jsdom 只验证逻辑，不做合成输入）；ASS / CRLF 文件未在真实播放器打开；批量导出未对真实多项目目录跑过。
 
 ## 2026-12-04 v0.1.1：Windows CI 补 ort-sys 的 build-dir
 
@@ -133,6 +162,12 @@
 
 - 只在 macOS arm64 + brew whisper.cpp 1.9.5 上实测过识别；Windows / Linux 只有系统二进制检测与提示，没有预编译安装。
 - 界面未做人工点击走查（本轮只做了类型检查、构建、单元测试与一次真实命令行识别）。
+
+## 仍未做（本轮未动）
+
+- 平台缺口（需要先有可量测的构建产物，不能凭空 pin）：Windows / Linux 的 whisper.cpp 预编译安装、CUDA 包、Windows DirectML；HTDemucs 分离阶段的中途取消与离线 manifest 由 `stem-splitter-core` 内部决定，应用层只能在进/出检查。
+- CI `Test (windows-latest)` 的 `Rust unit tests` 仍旧红（run `47256634125` 仍是 exit code 1，macOS 全绿），日志需 `gh auth login`。本轮新增的 6 项 Rust 测试本机 macOS 全过，但没有 Windows 结论。
+- macOS 公证、Windows 代码签名、自动更新。
 
 ## 下一次第一件事
 

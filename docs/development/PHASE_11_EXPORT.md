@@ -1,6 +1,6 @@
 # PHASE 11 — Export
 
-- 状态：`IN_PROGRESS`（单文件「另存为」与批量目录导出已接入；格式选项与导出报告未开始）
+- 状态：`IN_PROGRESS`（单文件「另存为」、批量目录导出、SRT / ASS / TXT、LF / CRLF、导出报告与多项目批量入口均已接入；真实播放器与人工点击未验证）
 - 依赖：Phase 9、Phase 10
 
 ## 已完成（2026-11-28）
@@ -17,10 +17,21 @@
 - 界面：「保存方式」在「逐个另存」与「同一目录」之间切换；同一目录模式可选目录、改前缀、预览文件名，重名时先列出文件等「覆盖并导出」。
 - 测试：`export_commands::tests` 新增 5 项、`exportService.test.ts` 新增 4 项、`subtitleFileName` 2 项；详见 `TEST_REPORT.md` §18。
 
+### 格式、换行、报告与批量入口（2026-12-04）
+
+- `src/domain/subtitleText.ts`：两侧文本拼接与 LF/CRLF 重写（输入先归一化为 LF，`crlf` 再整体替换，重复应用幂等）；`src/domain/srt.ts` 的 `buildSrt`/`buildPlainText` 接 `LineEnding`，`subtitleFileName` 按格式选 `.srt` / `.ass` / `.txt`。
+- `src/domain/ass.ts`：ASS v4.00+ 脚本，一个 `Default` 样式、每条字幕一行 `Dialogue`；`formatAssTime` 四舍五入到 10 ms，`assEventText` 把换行写成 `\N` 并把 `{` / `}` 中和为全角，避免被 libass 当成 override 块。
+- `src/domain/exportReport.ts`：`summarizeCues` 统计条数、有日语/中文、双语齐全、时间轴无效（`endMs <= startMs`）与重叠；`buildExportReport` 写成 `report.txt`（可 CRLF），所有数字都来自已保存的字幕。
+- `src/domain/exportPlan.ts`：纯函数把格式与选项变成写盘文件列表；单项目用默认名，多项目各自带上项目名，重名（忽略大小写）在写之前报出来。
+- `src/features/export/ExportModal.tsx`：取代原「导出双语 SRT」与「导出 TXT」两个按钮，一个对话框里选格式、语言、BOM、换行、前缀、保存方式与报告。
+- 工作台可勾选多个项目，逐个 `load_project_cues` 后在同一个对话框里批量写入同一目录。
+- 测试：`ass.test.ts` 7、`timeline.test.ts` 3、`exportReport.test.ts` 6、`exportPlan.test.ts` 8、`ExportModal.test.tsx` 6，并扩展 `srt.test.ts`。
+- 未验证：ASS / CRLF 未在 Jellyfin / Plex / VLC 打开；目录选择与覆盖确认未在真实窗口点击；批量导出未对真实多项目目录跑过。
+
 ## 待完成
 
-- ASS 与纯文本格式、CRLF 换行选项。
-- 导出报告（条数 / 跳过原因 / 质量警告）作为可保存文件。
+- 真实播放器里的显示验证（ASS 样式、CRLF 换行、中文不乱码）。
+- 导出前质量门禁（是否把带警告的字幕也导出）仍是人工判断，本版只入报告不阻止导出。
 
 ## 目标
 

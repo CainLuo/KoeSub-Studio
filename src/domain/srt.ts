@@ -1,7 +1,13 @@
-import type { SubtitleCue } from "@/domain/types";
+import type { ExportFormat, LineEnding, SubtitleCue } from "@/domain/types";
+import type { SubtitleVariant } from "@/domain/subtitleText";
+import { applyLineEnding, cueText } from "@/domain/subtitleText";
+
+export { applyLineEnding };
+import { assFileNames } from "@/domain/ass";
 import { formatSrtTime } from "@/lib/format";
 
-export type SrtVariant = "japanese" | "chinese" | "bilingual";
+/** Kept as its own name because the existing UI and tests refer to it. */
+export type SrtVariant = SubtitleVariant;
 
 export const srtFileNames: Record<SrtVariant, string> = {
   japanese: "japanese.srt",
@@ -9,17 +15,28 @@ export const srtFileNames: Record<SrtVariant, string> = {
   bilingual: "japanese_chinese.srt",
 };
 
-/** Default name for a variant, optionally prefixed for a batch export. */
-export function subtitleFileName(variant: SrtVariant, prefix: string): string {
-  const trimmed = prefix.trim();
-  return trimmed ? `${trimmed}.${srtFileNames[variant]}` : srtFileNames[variant];
-}
+/** The plain-text transcript has no language split, so one name is enough. */
+export const plainTextFileName = "transcript.txt";
 
-function cueText(cue: SubtitleCue, variant: SrtVariant): string {
-  if (variant === "japanese") return cue.japanese.trim();
-  if (variant === "chinese") return cue.chinese.trim();
-  // A cue with only one side still exports that side, without a blank line.
-  return [cue.japanese.trim(), cue.chinese.trim()].filter(Boolean).join("\n");
+/**
+ * Default name for a variant, optionally prefixed for a batch export.
+ *
+ * `format` picks the extension and the language-split name; `txt` ignores the
+ * variant because a transcript is Japanese-only by definition.
+ */
+export function subtitleFileName(
+  variant: SrtVariant,
+  prefix: string,
+  format: ExportFormat = "srt",
+): string {
+  const trimmed = prefix.trim();
+  const base =
+    format === "ass"
+      ? assFileNames[variant]
+      : format === "txt"
+        ? plainTextFileName
+        : srtFileNames[variant];
+  return trimmed ? `${trimmed}.${base}` : base;
 }
 
 /**
@@ -30,6 +47,7 @@ export function buildSrt(
   cues: SubtitleCue[],
   variant: SrtVariant = "japanese",
   withBom = false,
+  lineEnding: LineEnding = "lf",
 ): string {
   const blocks: string[] = [];
   let index = 1;
@@ -41,17 +59,18 @@ export function buildSrt(
     );
     index += 1;
   }
-  const body = blocks.join("\n\n");
-  return withBom ? `\uFEFF${body}\n` : `${body}\n`;
+  const body = `${blocks.join("\n\n")}\n`;
+  return applyLineEnding(withBom ? `\uFEFF${body}` : body, lineEnding);
 }
 
 /** Plain text transcript: one recognized Japanese line per cue, in order. */
-export function buildPlainText(cues: SubtitleCue[]): string {
-  return cues
+export function buildPlainText(cues: SubtitleCue[], lineEnding: LineEnding = "lf"): string {
+  const body = cues
     .map((cue) => cue.japanese.trim())
     .filter(Boolean)
     .join("\n")
     .concat("\n");
+  return applyLineEnding(body, lineEnding);
 }
 
 /** Turns the project title into a safe file name stem. */

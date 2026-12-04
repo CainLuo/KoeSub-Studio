@@ -117,6 +117,22 @@ export function SettingsPage() {
     models
       .find((model) => model.category === "separation")
       ?.variants.some((variant) => variant.installed) ?? false;
+  // Only variants with a verified `model_files` row can be chosen: a model the
+  // app has not downloaded cannot be named as the one to recognize with.
+  const installedAsr = models.flatMap((model) =>
+    model.category === "asr"
+      ? model.variants
+          .filter((variant) => variant.installed)
+          .map((variant) => ({
+            modelId: model.id,
+            variantId: variant.id,
+            fileName: variant.fileName,
+          }))
+      : [],
+  );
+  const chosenAsrMissing =
+    settings.asrModelId !== null &&
+    !installedAsr.some((model) => model.modelId === settings.asrModelId);
 
   const chooseModelDirectory = async () => {
     try {
@@ -185,6 +201,28 @@ export function SettingsPage() {
       <Panel>
         <PanelHeader icon={<Cpu size={14} />} title="识别" description="线程数与识别前的人声处理" />
         <div className="space-y-3 px-4 pb-4">
+          <Field
+            label="识别模型"
+            hint={
+              chosenAsrMissing
+                ? "设置里选的模型已经不在安装记录中，识别会回退到已安装的模型。"
+                : "只列出已下载并校验过 SHA-256 的 Whisper 模型；默认用第一个已安装的。"
+            }
+          >
+            <Select
+              value={settings.asrModelId ?? ""}
+              onChange={(event) =>
+                updateSettings({ asrModelId: event.target.value || null })
+              }
+              options={[
+                { value: "", label: "自动（已安装的第一个模型）" },
+                ...installedAsr.map((model) => ({
+                  value: model.modelId,
+                  label: model.fileName,
+                })),
+              ]}
+            />
+          </Field>
           <Field
             label={`CPU 线程数 · ${settings.cpuThreads}`}
             hint="有 GPU 后端时识别、翻译与 AI 分离都在 GPU 上跑；这里限制回退到 CPU 时的线程数。"
@@ -275,6 +313,33 @@ export function SettingsPage() {
             </div>
             <Switch checked={settings.srtBom} onChange={(srtBom) => updateSettings({ srtBom })} label="SRT BOM" />
           </div>
+          <Field label="换行" hint="CRLF 用于少数会吃掉 LF 的老播放器；SRT、ASS 与 TXT 都按这里写。">
+            <Select
+              value={settings.exportLineEnding}
+              onChange={(event) =>
+                updateSettings({
+                  exportLineEnding: event.target.value === "crlf" ? "crlf" : "lf",
+                })
+              }
+              options={[
+                { value: "lf", label: "LF（默认）" },
+                { value: "crlf", label: "CRLF（Windows）" },
+              ]}
+            />
+          </Field>
+          <Field
+            label="导出文件名前缀"
+            hint="留空保留默认名；填写后拼成 EP01.japanese.srt，多个项目会再带上项目名。"
+          >
+            <Input
+              value={settings.exportFileNamePrefix}
+              onChange={(event) =>
+                updateSettings({ exportFileNamePrefix: event.target.value })
+              }
+              placeholder="例如 EP01"
+              className="font-mono text-[11px]"
+            />
+          </Field>
           <div className="flex items-center justify-between border-t border-line pt-3">
             <div>
               <div className="text-[11.5px] font-medium text-ink-2">减少动画</div>
@@ -294,13 +359,13 @@ export function SettingsPage() {
         <div className="space-y-2 px-4 pb-4">
           <div className="grid grid-cols-2 gap-x-4 gap-y-1.5 text-[10.5px]">
             <span className="text-ink-3">版本</span>
-            <span className="text-right text-ink-2">0.1.0</span>
+            <span className="text-right text-ink-2">{__APP_VERSION__}</span>
             <span className="text-ink-3">识别</span>
             <span className="text-right text-ink-2">whisper.cpp · 日语</span>
             <span className="text-ink-3">翻译</span>
             <span className="text-right text-ink-2">llama.cpp · Qwen3-4B · 本地</span>
             <span className="text-ink-3">输出</span>
-            <span className="text-right text-ink-2">SRT / TXT</span>
+            <span className="text-right text-ink-2">SRT / ASS / TXT</span>
             <span className="text-ink-3">网络</span>
             <span className="text-right text-ink-2">仅下载模型与运行环境</span>
           </div>

@@ -1,5 +1,112 @@
 # TEST REPORT
 
+## 2026-12-04 — 回收站与字幕导入的测试（未发布，下一版 v0.2.0）
+
+本轮改动：项目软删除 + 回收站恢复（迁移 v4）、SRT / ASS 字幕导入（解析 → 写库 → 标为待校对）。
+
+### 前端单元测试（Vitest + jsdom）
+
+| 文件 | 项数 | 覆盖 |
+| --- | --- | --- |
+| `src/domain/importSubtitles.test.ts` | 15 | 扩展名识别；SRT 毫秒、BOM/CRLF、缺省序号、多行文本、坏时间码计入 `skipped`、行尾设置；ASS 按列名取 Start/End、逗号进文本、`\N` 与 override 剔除、缺 Format / Text 不在最后一列拒绝、与本应用导出的 ASS 互逆；双语拆分与单行缺中文；未知扩展名与空文件拒绝；`toSubtitleCues` 编号与 `needs_review` |
+| `src/store/projectStore.test.ts` | 17 | 本轮 +5：删除后项目进 `trash`、回收站读库与失败提示、恢复后两边列表刷新、导入后以读回的库内容为准、空导入不写 |
+| `src/services/projectService.test.ts` | 6 | 本轮 +2：`restore_project` / `list_deleted_projects`、`read_subtitle_file` / `import_project_cues` 参数；浏览器预览拒绝新增命令 |
+
+### 页面（jsdom）测试
+
+| 文件 | 项数 | 覆盖 |
+| --- | --- | --- |
+| `src/features/project/ProjectPage.test.tsx` | 6 | 本轮 +1：打开导入对话框 → 选文件 → 显示「已读入 1 条字幕」→ 导入后写入的时间码、两侧文本与 `needs_review`；替换前警告现有 1 条 |
+| `src/features/home/HomePage.test.tsx` | 8 | 本轮 +1：回收站列出被删项目并恢复（`restore_project` 被调用，返回列表，回收站清空） |
+
+### Rust 单元测试（`cargo test --lib`）
+
+| 新增 | 覆盖 |
+| --- | --- |
+| `db::projects::a_deleted_project_leaves_the_list_but_keeps_its_cues` | 软删除后不在活动列表、在回收站，字幕仍在；重复删除报 `false` |
+| `db::projects::a_restore_brings_the_project_and_its_reviewed_cues_back` | 恢复后标题、译文、`confirmed` 状态原样；重复恢复报 `false` |
+| `db::projects::an_import_marks_the_project_ready_without_claiming_a_model` | `mark_ready` 置 `ready/done/cue_count`，`asr_models` 保持空 |
+| `project_commands::deleting_a_project_moves_it_to_the_trash_with_its_cues` | 命令层端到端：列表为空、回收站有 1 条、字幕仍可读、二次删除报错 |
+| `project_commands::a_restore_returns_the_project_with_its_cues` | 恢复后回到列表且计数正确、回收站清空、二次恢复报「不在回收站」 |
+| `subtitle_import::reads_the_exact_utf8_text_and_reports_its_real_size` | 原样返回 UTF-8 与真实字节；BOM 不在这里剥离 |
+| `subtitle_import::a_missing_file_and_a_directory_are_reported_with_a_next_step` | 缺文件 / 目录 / 空路径各自的错误 |
+| `subtitle_import::an_unsupported_encoding_names_utf8_instead_of_guessing` | UTF-16 被拒绝并提示另存 UTF-8 |
+| `subtitle_import::importing_writes_the_cues_and_marks_the_project_ready` | 整表替换 + 就绪状态 + 不写模型 |
+| `subtitle_import::an_empty_import_is_refused_before_the_database_is_touched` | 空导入拒绝 |
+| `subtitle_import::importing_into_a_missing_project_reports_it_and_writes_nothing` | 缺项目报错 |
+| `subtitle_import::the_command_stores_the_cues_and_the_new_count` | 命令层：3 条写入、`cue_count` 跟随 |
+
+### 验证
+
+- `npx tsc -b` 退出码 0。
+- `npm run build` 退出码 0（`dist/assets/index-xryWsTQS.js` 377.69 kB / gzip 118.14 kB，CSS 37.96 kB / gzip 7.56 kB）。
+- `npx vitest run` **23 文件 / 174 项全过**（本轮从 22 / 141 增加；review 后补了 8 项边界测试）。
+- `cargo test --lib` **106 passed / 4 ignored / 0 failed**（本轮从 95 增加 11 项；review 删掉 1 条重复测试、补了 2 条文件边界测试）。
+
+### Review 修正（同日）
+
+- 修掉的问题：`read_subtitle_file` 的 `exists()`/`is_dir()`/`metadata()` 三次查询合并为一次（顺带消除 TOCTOU）；SRT 与 ASS 的零长度字幕规则统一（此前只有 ASS 接受 `end == start`）；SRT 判空改用 `length === 0`；`projectStore.removeProject` 不再往 `trash` 塞本地对象，改为删后重新读库；回收站读库失败不再显示为「回收站是空的」；导入对话框去掉 `fileName` 冗余状态。
+- 新增边界用例：SRT 短小数 / 点分隔 / 不可能的时钟 / 零长度；ASS 厘秒与一位小数 / 零长度 / 读不出的时间 / `Dialogue` 早于 `Format` / 无 `Dialogue`；双语多行拆分；空导入；8 MiB 上限；GBK 文件。
+- `cargo build --lib` 退出码 0。
+
+### 未验证 / 限制
+
+- 真实窗口里的「选择字幕文件 → 导入」与「回收站 → 恢复」未人工点击；jsdom 里文件选择与文件读取都用 mock，没有真的读写磁盘（Rust 侧的文件读取由 `subtitle_import` 的测试用临时目录覆盖）。
+- 解析只用本应用导出的 SRT / ASS 与手写样例验证过；第三方字幕站的文件（不同换行、HTML 标签、SSA v4、`Text` 不在最后一列）未实测，最后一类会明确报错。
+- 迁移 v4 只在内存库上验证：没有用真实 `app_data_dir()/koesub.sqlite3` 做「旧库打开 → 加列 → 数据仍在」的升级实测。
+- 回收站没有彻底删除，因此没有「删干净后磁盘/库变小」的验证。
+
+## 2026-12-04 — 7 项产品缺口补齐后的测试（未发布，下一版 v0.2.0）
+
+本轮改动：删项目/重命名、选识别模型、取消翻译、时间轴编辑、ASS / CRLF / 导出报告、批量导出入口、导出对话框。
+
+### 前端单元测试（Vitest + jsdom）
+
+| 文件 | 项数 | 覆盖 |
+| --- | --- | --- |
+| `src/domain/srt.test.ts` | 13 | SRT 变体、空行跳号、BOM、LF/CRLF 重写与幂等、纯文本、文件名 |
+| `src/domain/ass.test.ts` | 7 | ASS 头部与样式、centisecond 时刻与四舍五入、`\N` 换行、花括号中和、变体跳过、BOM/CRLF、文件名 |
+| `src/domain/timeline.test.ts` | 3 | 两种时间格式解析、非时间文本拒绝、结束不晚于开始拒绝 |
+| `src/domain/exportReport.test.ts` | 6 | 计数（双语/缺语言/时间轴无效/重叠）、报告正文与警告、CRLF、文件名 |
+| `src/domain/exportPlan.test.ts` | 8 | 单项目/批量文件名、前缀、ASS/TXT、报告文件、换行落入每个文件、重名检测 |
+| `src/services/projectService.test.ts` | 4 | `delete_project` / `rename_project` 参数、后端错误透传、浏览器预览拒绝 |
+| `src/store/projectStore.test.ts` | 12 | 原有项 + 删除清除字幕与 active id、删除失败保留行、重命名保留原始标题、空名先拒绝 |
+
+### 页面（jsdom）测试
+
+| 文件 | 项数 | 覆盖 |
+| --- | --- | --- |
+| `src/features/project/ProjectPage.test.tsx` | 5 | 翻译环境显示、翻译中取消按钮与 toast、改开始时间生效、非法结束时间被拒绝并还原、导出对话框列出文件 |
+| `src/features/export/ExportModal.test.tsx` | 6 | 文件名预览、切换格式、报告开关、单文件写入、重名先拒绝、目录冲突二次确认后整批写入 |
+| `src/features/home/HomePage.test.tsx` | 7 | 原有 4 项 + 重命名、删除确认、勾选后批量导出读取字幕 |
+
+### Rust 单元测试（`cargo test --lib`）
+
+| 新增 | 覆盖 |
+| --- | --- |
+| `db::projects::a_deleted_project_takes_its_cues_with_it` | 删除项目级联删字幕、再删报错 |
+| `db::projects::a_rename_keeps_the_original_title_and_path` | 只改标题与 `updated_at` |
+| `project_commands::deleting_a_project_removes_its_cues_from_the_database` | 命令层端到端：建 → 存字幕 → 删 → 空列表 → 再删报错 |
+| `project_commands::renaming_a_project_keeps_its_cues_and_original_title` | 名称去空白、字幕与原始标题保留 |
+| `project_commands::an_empty_name_is_refused_before_the_database_is_touched` | 空名不写库 |
+| `asr::the_settings_model_wins_and_a_missing_one_falls_back` | `asrModelId` 选中第二份权重、已卸载时回退第一个、无 asr 行返回 `None` |
+
+### 验证
+
+- `npx tsc -b` 退出码 0。
+- `npm run build` 退出码 0（`dist/assets/index-Cv5TTysc.js` 365.86 kB / gzip 114.78 kB，CSS 37.90 kB / gzip 7.54 kB）。
+- `npx vitest run` **22 文件 / 141 项全过**（本轮从 15 / 90 增加）。
+- `cargo test --lib` **95 passed / 4 ignored / 0 failed**（本轮从 89 增加 6 项）。
+- `cargo build --lib` 退出码 0。
+
+### 未验证 / 限制
+
+- 页面测试是 jsdom：目录选择、覆盖确认、重命名与删除的确认按钮均未在真实窗口里点击（`TESTING.md` 的 M-19 / M-20 / M-21 仍需人工）。
+- ASS / CRLF 只验证了生成字节，未在 Jellyfin / Plex / VLC 等真实播放器中打开，播放器兼容性无结论。
+- 批量导出未对真实的多项目目录跑过，Windows / Linux 上的路径行为也未实测。
+- 本轮新增的 Rust 测试只在 macOS 上跑过；`Test (windows-latest)` 的 `Rust unit tests` 仍红（run `47256634125`，同一失败步骤，日志需认证），不能据此说 Windows 测试通过。
+- 设置页的版本号改为构建时注入，没有自动化测试校验面板文字（只靠类型检查与构建）。
+
 ## 2026-12-04 — Windows CI：预建 ort-sys 的 build-dir（v0.1.1）
 
 - 问题：`ci.yml` 的 `Test (windows-latest)` 第二次跑（run `47058075381`）停在 `cargo test --lib`，`build.yml` 的 `windows-exe` 从未产出 `.exe`。按 `ort-sys` 2.0.0-rc.11 的已知问题定位：它的构建脚本（经 `stem-splitter-core` 1.2.0 引入）在当前 Rust 的 build-dir 布局下假定 `target/<profile>/build/{examples,deps}` 已经存在，全新 Windows runner 上没有任何东西创建它们，链接 ONNX Runtime 时失败。

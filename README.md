@@ -10,10 +10,10 @@
 
 | 页面 | 能力 |
 | --- | --- |
-| 工作台 `/` | 导入视频、查看识别环境、启动/停止识别、查看项目状态 |
-| 结果 `/project/:id` | 校对日语原文、自动翻译与人工修改中文、导出日中双语 SRT（可带 BOM）或 TXT |
+| 工作台 `/` | 导入视频、查看识别环境、启动/停止识别、重命名或删除项目（删除进回收站，可恢复）、勾选多个项目批量导出 |
+| 结果 `/project/:id` | 校对日语原文、修改开始/结束时间轴、自动翻译与取消、人工修改中文、从 SRT / ASS 导入字幕、导出 SRT / ASS / TXT（日语 / 中文 / 双语、LF 或 CRLF、可附导出报告） |
 | 模型 `/models` | 下载 Whisper GGML 权重（large-v3-turbo / large-v3，Q5_0）、Qwen3-4B 翻译模型与 HTDemucs 分离模型，显示 SHA-256 校验与安装状态 |
-| 设置 `/settings` | 识别环境检测、FFmpeg / llama.cpp 一键安装、模型目录、线程数、人声加强、AI 人声分离、下载源、外观 |
+| 设置 `/settings` | 识别环境检测、选择识别模型、FFmpeg / llama.cpp 一键安装、模型目录、线程数、人声加强、AI 人声分离、下载源、导出换行与文件名前缀、外观 |
 
 识别链路需要三样东西，缺一不可：
 
@@ -72,8 +72,8 @@ src/
 ├── app/            导航定义
 ├── components/     UI 原子组件、状态徽章、布局
 ├── data/           模型目录（Whisper / Qwen / HTDemucs）
-├── domain/         类型、标签、SRT / TXT 生成
-├── features/       home / project / models / settings / projects
+├── domain/         类型、标签、SRT / ASS / TXT / 导出报告 / 时间轴校验 / 字幕导入解析
+├── features/       home / project / export / models / settings / projects
 ├── lib/            格式化、类名等无状态工具
 ├── services/       ASR、模型、运行时、项目、导出、对话框桥
 └── store/          zustand（app / project / model / runtime）
@@ -99,4 +99,6 @@ src-tauri/src/
 - AI 人声分离使用 HTDemucs + ONNX Runtime，只在 macOS arm64 上验证过；macOS 构建编入 CoreML 特性，推理优先走 GPU（失败时库自己回退 CPU）。分离阶段无法中途取消，且每次运行需要联网拉取一份小 manifest，长视频会临时写出 4 个 44.1 kHz stem。
 - Windows / Linux 按系统报告的显卡选 llama.cpp 后端：识别到显卡（NVIDIA / AMD / Intel）就用已 pin 的 Vulkan 包（39 MB，三家都能跑）；没有识别到显卡时用 CPU 包。CUDA 包（763 MB）尚未本地量测，目录里没有它的 pin，因此不会被安装。两条 Windows 路径都未在 Windows 实机启动过。
 - 数据库早期 schema 的多余列（`issues_json`、`asr_candidates_json`、`speaker` 等）保留不删，本版本不读写。
-- 尚未做人工点击走查的自动化；UI 行为以类型检查、构建与单元测试验证。
+- 删除项目是软删除：项目与字幕会留在本地数据库的回收站里（迁移 v4 的 `deleted_at`），目前没有「彻底删除」与自动清理。视频文件在任何版本里都不会被删除或移动。
+- 字幕导入只接受 UTF-8 的 `.srt` / `.ass` / `.ssa`：UTF-16 与 GBK 会提示先另存为 UTF-8；ASS 的 `Text` 必须在最后一列，否则明确拒绝。导入的字幕一律标为「待校对」，因为字幕文件本身不携带审核状态。
+- 尚未做人工点击走查的自动化：界面行为以 jsdom 页面测试、类型检查与构建验证，真实窗口里的点击（目录选择、覆盖确认、重命名/删除确认、选择字幕文件、回收站恢复）仍需人工。ASS / CRLF 导出的文件未在 Jellyfin / Plex / VLC 等真实播放器中打开验证。

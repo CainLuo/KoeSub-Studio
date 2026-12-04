@@ -2,6 +2,36 @@
 
 所有重要变更记录在此。格式参考 Keep a Changelog，版本遵循语义化版本。
 
+## [Unreleased] — 2026-12-04（补齐 7 项产品缺口；下一版 v0.2.0）
+
+### 新增
+
+- 项目回收站（迁移 v4）：`projects.deleted_at` 把删除变成软删除，字幕、译文与校对状态全部留在库里；新增 `list_deleted_projects` / `restore_project` 与 `db::projects::soft_delete` / `restore` / `list_deleted`，`list_projects` 只返回未删除的项目。工作台「视频项目」面板新增「回收站」，可逐个恢复；删除确认框改为说明「移到回收站，可以恢复」。
+- 字幕导入：`src/domain/importSubtitles.ts` 解析 SRT / ASS，结果页「导入字幕」把文件写回项目（`read_subtitle_file` + `import_project_cues`，同一事务内替换字幕并置为 ready，不写识别模型）。语言由用户选日语 / 双语 / 中文，双语按「第一行日文、其余中文」拆分；读不出的块计数跳过，单行双语的中文留空，不推测也不补齐。
+- 项目重命名与删除：`delete_project` / `rename_project` 命令与 `db::projects::delete` / `rename`；删除靠 schema 的 `ON DELETE CASCADE` 带走字幕，视频文件不动；空名与超过 120 字的名称先拒绝。工作台每行与结果页标题栏都可重命名/删除。
+- 选择识别模型：`AppSettings.asrModelId`（`null` = 已安装的第一个），`asr::select_asr_file` 按它挑 `model_files` 里 `category == "asr"` 的行；设置里选的模型已卸载时回退到第一个已安装的，`asr_engine_status` 在 `hint` 里说明。设置 → 识别新增「识别模型」下拉，只列已校验的变体。
+- 取消翻译：结果页在翻译进行中显示「取消翻译」，调用已有的 `cancel_translation`；当前批返回后停止，已写入的译文保留。
+- 时间轴编辑：每行开始/结束时间可改，`src/domain/timeline.ts` 先校验（无法解析或结束不晚于开始则拒绝并还原）。
+- 导出格式：新增 `src/domain/ass.ts`（ASS v4.00+，Default 样式、`\N` 换行、花括号中和、centisecond 时刻）与 `src/domain/exportReport.ts`（导出报告：条数、缺日语/中文、时间轴无效、重叠）。
+- 导出对话框 `src/features/export/ExportModal.tsx`：格式 SRT / ASS / TXT，语言日语 / 中文 / 双语，UTF-8 BOM，换行 LF / CRLF，文件名前缀，逐个另存或同一目录批量，覆盖前先列出冲突再确认，可附 `report.txt`。取代原来的「导出双语 SRT」与「导出 TXT」两个按钮。
+- 批量导出入口：工作台可勾选多个项目，读取各自字幕后在同一个导出对话框里预览文件名并写入同一目录。
+- 设置新增「换行」「导出文件名前缀」；关于面板的版本号改为 `__APP_VERSION__`，由 `vite.config.ts` 从 `package.json` 注入，不再写死 `0.1.0`。
+- `src/domain/subtitleText.ts`：两侧文本拼接与 LF/CRLF 重写（先归一化，重复应用不会产生 `\r\r\n`）；`src/domain/exportPlan.ts`：纯函数导出计划与重名检测。
+
+### 测试
+
+- 前端 23 文件 / 174 项（新增 `importSubtitles`（23 项）、`ass`、`timeline`、`exportReport`、`exportPlan`、`projectService` 与 `ProjectPage`、`ExportModal` 页面测试，扩展 `srt`、`projectStore`、`HomePage`）。
+- Rust 106 passed / 4 ignored（删除/重命名 5 项、模型选择 1 项、软删除与恢复 5 项、字幕导入 8 项）。
+- review 修正：字幕文件只 `metadata()` 一次（去掉 `exists()` + `is_dir()` 的重复检查与竞态）；SRT/ASS 统一的零长度时间轴规则；回收站列表改为删除后重新读库，读库失败与「回收站是空的」分开显示；导入对话框去掉冗余状态。
+- `npx tsc -b` 0、`npm run build` 0（377.75 kB / gzip 118.18 kB）、`cargo build --lib` 0。
+
+### 未验证
+
+- 真实窗口里的目录选择、覆盖确认、重命名/删除确认、选择字幕文件与回收站恢复未人工点击；ASS / CRLF 未在真实播放器打开；批量导出未对真实多项目目录跑过。
+- 字幕解析只用本应用导出与手写样例验证；第三方字幕文件未实测。迁移 v4 只在内存库上验证，没有对真实旧库做升级实测。
+- 平台缺口未动（需要可量测的构建产物）：Windows / Linux whisper.cpp 预编译、CUDA 包、Windows DirectML、分离中途取消与离线 manifest。
+- CI 的 `Test (windows-latest)` 仍红（同一 `Rust unit tests` 步骤）；本轮 macOS 全过，不能据此说 Windows 测试通过。
+
 ## [0.1.1] — 2026-12-04（修复 Windows CI：ort-sys 缺 build-dir）
 
 ### 修复

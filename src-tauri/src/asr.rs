@@ -278,27 +278,47 @@ fn setting_bool(settings: &Option<serde_json::Value>, key: &str) -> Option<bool>
     settings.as_ref()?.get(key)?.as_bool()
 }
 
-/// The newest installed ASR file. `model_files` rows are written only after a
-/// download was hashed, so this never names a file the app did not verify.
+/// The installed ASR file to recognize with. `model_files` rows are written
+/// only after a download was hashed, so this never names an unverified file.
 fn installed_asr_model(
     database: &DatabaseState,
     directory: &Path,
+    preferred: Option<&str>,
 ) -> Result<Option<(AsrModelInfo, PathBuf)>, String> {
     let files = database.with(|db| {
         db.with_connection(|conn| model_files::list(conn))
             .map_err(|error| format!("读取模型安装记录失败：{error}"))
     })?;
-    let Some(row) = files.into_iter().find(|file| file.category == "asr") else {
+    let Some(row) = select_asr_file(&files, preferred) else {
         return Ok(None);
     };
     let path = directory.join(&row.file_name);
     let info = AsrModelInfo {
-        model_id: row.model_id,
-        variant_id: row.variant_id,
-        file_name: row.file_name,
+        model_id: row.model_id.clone(),
+        variant_id: row.variant_id.clone(),
+        file_name: row.file_name.clone(),
         size_bytes: row.size_bytes,
     };
     Ok(Some((info, path)))
+}
+
+/// Picks the ASR row to run with. `preferred` is the `asrModelId` setting; a
+/// model that is no longer installed falls back to the first installed one
+/// instead of making recognition impossible with a stale setting.
+fn select_asr_file<'a>(
+    files: &'a [model_files::InstalledModelFile],
+    preferred: Option<&str>,
+) -> Option<&'a model_files::InstalledModelFile> {
+    let asr: Vec<&model_files::InstalledModelFile> = files
+        .iter()
+        .filter(|file| file.category == "asr")
+        .collect();
+    if let Some(wanted) = preferred {
+        if let Some(found) = asr.iter().copied().find(|file| file.model_id == wanted) {
+            return Some(found);
+        }
+    }
+    asr.first().copied()
 }
 
 /// The installed Demucs model, recorded only after its download was hashed.
@@ -334,7 +354,8 @@ fn engine_status<R: Runtime>(
     let binary = find_binary(app, "whisper-cpp", "whisper-cli");
     let ffmpeg = find_binary(app, "ffmpeg", "ffmpeg");
     let directory = model_directory(app, &settings)?;
-    let installed = installed_asr_model(database, &directory)?;
+    let preferred = setting_string(&settings, "asrModelId");
+    let installed = installed_asr_model(database, &directory, preferred.as_deref())?;
     let separation_enabled = setting_bool(&settings, "mlSeparation").unwrap_or(false);
     let separation = installed_separation_model(database, &directory)?;
 
@@ -347,18 +368,28 @@ fn engine_status<R: Runtime>(
         .map(|(_, path)| !path.is_file())
         .unwrap_or(true);
 
-    let mut missing = Vec::new();
+    let mut missing: Vec<String> = Vec::new();
     if binary.is_none() {
-        missing.push("whisper-cli 未安装（macOS 可运行 brew install whisper.cpp）");
+        missing.push("whisper-cli 未安装（macOS 可运行 brew install whisper.cpp）".to_string());
     }
     if ffmpeg.is_none() {
-        missing.push("FFmpeg 未安装（到设置页安装 FFmpeg）");
+        missing.push("FFmpeg 未安装（到设置页安装 FFmpeg）".to_string());
     }
     if model_missing {
-        missing.push("没有已下载的 Whisper 模型（到模型页下载）");
+        missing.push("没有已下载的 Whisper 模型（到模型页下载）".to_string());
     }
     if separation_enabled && separation_missing {
-        missing.push("AI 人声分离已开启，但 HTDemucs 模型未下载（到模型页下载）");
+        missing.push("AI 人声分离已开启，但 HTDemucs 模型未下载（到模型页下载）".to_string());
+    }
+    // A setting that names an uninstalled model is reported as a fallback, not
+    // as a ready engine using the model the user chose.
+    if let (Some(wanted), Some((info, _))) = (preferred.as_deref(), installed.as_ref()) {
+        if info.model_id != wanted {
+            missing.push(format!(
+                "设置里选择的识别模型已不在安装记录中，当前使用 {}",
+                info.file_name
+            ));
+        }
     }
 
     Ok(AsrEngineStatus {
@@ -672,8 +703,9 @@ pub async fn transcribe_project<R: Runtime>(
         .and_then(|probe| probe_channels(probe, &video));
     let enhance = setting_bool(&settings, "vocalEnhancement").unwrap_or(true);
     let directory = model_directory(&app, &settings)?;
+    let preferred = setting_string(&settings, "asrModelId");
     let (model_info, model_path) =
-        installed_asr_model(database.inner(), &directory)?.ok_or_else(|| {
+        installed_asr_model(database.inner(), &directory, preferred.as_deref())?.ok_or_else(|| {
             "没有已安装的 Whisper 模型。请到模型页下载 ggml 模型后再识别。".to_string()
         })?;
     if !model_path.is_file() {
@@ -928,6 +960,46 @@ pub fn cancel_transcription(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_settings_model_wins_and_a_missing_one_falls_back() {
+        use crate::db::model_files::InstalledModelFile;
+
+        let row = |model_id: &str, file_name: &str| InstalledModelFile {
+            model_id: model_id.into(),
+            variant_id: "q5_0".into(),
+            category: "asr".into(),
+            file_name: file_name.into(),
+            size_bytes: 1,
+            sha256: "0".repeat(64),
+            installed_at: "2026-12-04T00:00:00.000Z".into(),
+        };
+        let files = vec![
+            row("whisper-large-v3-turbo", "ggml-large-v3-turbo-q5_0.bin"),
+            row("whisper-large-v3", "ggml-large-v3-q5_0.bin"),
+        ];
+
+        assert_eq!(
+            select_asr_file(&files, Some("whisper-large-v3"))
+                .expect("choice")
+                .file_name,
+            "ggml-large-v3-q5_0.bin"
+        );
+        // A stale setting must not disable recognition.
+        assert_eq!(
+            select_asr_file(&files, Some("uninstalled"))
+                .expect("fallback")
+                .model_id,
+            "whisper-large-v3-turbo"
+        );
+        assert_eq!(select_asr_file(&files, None).expect("default").model_id, "whisper-large-v3-turbo");
+
+        let translation_only = vec![InstalledModelFile {
+            category: "translation".into(),
+            ..row("qwen3-4b-gguf", "Qwen3-4B-Q4_K_M.gguf")
+        }];
+        assert!(select_asr_file(&translation_only, None).is_none());
+    }
 
     #[test]
     fn a_bare_name_gains_the_platform_suffix() {

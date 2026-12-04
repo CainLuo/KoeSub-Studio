@@ -54,8 +54,24 @@ export async function pickMediaFile(): Promise<string | null> {
   });
 }
 
-/** Opens the OS directory dialog for settings that store a folder. */
-export async function pickDirectory(title: string): Promise<string | null> {
+/** Subtitle files the importer can parse. */
+const subtitleExtensions = ["srt", "ass", "ssa"];
+
+/**
+ * Opens the OS file dialog for a subtitle to import. The path is only a
+ * reference: `readSubtitleFile` reads the bytes and reports an unsupported
+ * encoding instead of guessing.
+ */
+export async function pickSubtitleFile(): Promise<string | null> {
+  assertDesktop("浏览器预览没有系统文件选择器；请在桌面应用中导入字幕。");
+  return openOnePath({
+    title: "选择字幕文件",
+    directory: false,
+    filters: [{ name: "字幕", extensions: subtitleExtensions }],
+  });
+}
+
+/** Opens the OS directory dialog for settings that store a folder. */export async function pickDirectory(title: string): Promise<string | null> {
   assertDesktop("浏览器预览没有系统目录选择器；请在桌面应用中选择目录。");
   return openOnePath({ title, directory: true });
 }

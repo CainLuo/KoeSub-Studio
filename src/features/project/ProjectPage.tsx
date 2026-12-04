@@ -4,19 +4,22 @@ import {
   ArrowLeft,
   Captions,
   Download,
-  FileText,
+  FileUp,
   Languages,
   Loader2,
   Mic,
+  Pencil,
+  Plus,
   Square,
+  Trash2,
   TriangleAlert,
 } from "lucide-react";
-import type { TranslationEngineStatus, TranslationProgress } from "@/domain/types";
-import { buildPlainText, buildSrt, fileStem } from "@/domain/srt";
-import { formatClock, formatBytes, formatDuration } from "@/lib/format";
-import { saveSubtitleFile } from "@/services/exportService";
+import type { SubtitleCue, TranslationEngineStatus, TranslationProgress } from "@/domain/types";
+import { readCueTiming } from "@/domain/timeline";
+import { formatClock, formatDuration, formatSrtTime } from "@/lib/format";
 import {
   canTranslate,
+  cancelTranslation,
   getTranslationEngineStatus,
   listenTranslationProgress,
   translateProject,
@@ -24,10 +27,75 @@ import {
 import { useAppStore } from "@/store/appStore";
 import { useProjectStore } from "@/store/projectStore";
 import { Panel, SectionHeading } from "@/components/ui/Panel";
-import { Button } from "@/components/ui/Button";
+import { Button, IconButton } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Progress } from "@/components/ui/Progress";
 import { ProjectStatusBadge } from "@/components/domain/StatusBadges";
+import { ExportModal } from "@/features/export/ExportModal";
+import { ImportSubtitlesModal } from "@/features/project/ImportSubtitlesModal";
+import { DeleteProjectModal, RenameProjectModal } from "@/features/projects/ProjectDialogs";
+
+/** The two editable timecodes of one cue, validated before they are written. */
+function CueTimeFields({
+  cue,
+  onCommit,
+}: {
+  cue: SubtitleCue;
+  onCommit: (startMs: number, endMs: number) => void;
+}) {
+  const pushToast = useAppStore((state) => state.pushToast);
+  const [start, setStart] = useState(() => formatSrtTime(cue.startMs));
+  const [end, setEnd] = useState(() => formatSrtTime(cue.endMs));
+
+  // A cue that changed elsewhere (translation, reload) shows its real values.
+  useEffect(() => {
+    setStart(formatSrtTime(cue.startMs));
+    setEnd(formatSrtTime(cue.endMs));
+  }, [cue.startMs, cue.endMs]);
+
+  const commit = () => {
+    const timing = readCueTiming(start, end);
+    if (!timing.ok) {
+      setStart(formatSrtTime(cue.startMs));
+      setEnd(formatSrtTime(cue.endMs));
+      pushToast({ tone: "bad", title: "时间轴没有修改", description: timing.reason });
+      return;
+    }
+    if (timing.startMs === cue.startMs && timing.endMs === cue.endMs) return;
+    onCommit(timing.startMs, timing.endMs);
+  };
+
+  return (
+    <div className="space-y-0.5">
+      <input
+        value={start}
+        onChange={(event) => setStart(event.target.value)}
+        onBlur={commit}
+        onKeyDown={(event) => {
+          if (event.key === "Enter") {
+            event.preventDefault();
+            commit();
+          }
+        }}
+        aria-label={`字幕 ${cue.order} 开始时间`}
+        className="w-full rounded-[5px] border border-transparent bg-transparent px-1 py-px font-mono text-[9.5px] tabular-nums text-ink-3 transition-colors hover:border-line focus:border-accent/55 focus:bg-panel-2 focus:text-ink focus:outline-none"
+      />
+      <input
+        value={end}
+        onChange={(event) => setEnd(event.target.value)}
+        onBlur={commit}
+        onKeyDown={(event) => {
+          if (event.key === "Enter") {
+            event.preventDefault();
+            commit();
+          }
+        }}
+        aria-label={`字幕 ${cue.order} 结束时间`}
+        className="w-full rounded-[5px] border border-transparent bg-transparent px-1 py-px font-mono text-[9.5px] tabular-nums text-ink-3 transition-colors hover:border-line focus:border-accent/55 focus:bg-panel-2 focus:text-ink focus:outline-none"
+      />
+    </div>
+  );
+}
 
 export function ProjectPage() {
   const { id = "" } = useParams();
@@ -43,12 +111,15 @@ export function ProjectPage() {
   const saveError = useProjectStore((state) => state.saveError);
   const hydration = useProjectStore((state) => state.persistence);
   const progress = useProjectStore((state) => state.progress[id]);
-  const srtBom = useAppStore((state) => state.settings.srtBom);
   const pushToast = useAppStore((state) => state.pushToast);
   const [busy, setBusy] = useState(false);
   const [engine, setEngine] = useState<TranslationEngineStatus | null>(null);
   const [translating, setTranslating] = useState(false);
   const [translationProgress, setTranslationProgress] = useState<TranslationProgress | null>(null);
+  const [exportOpen, setExportOpen] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
+  const [renameOpen, setRenameOpen] = useState(false);
+  const [deleteOpen, setDeleteOpen] = useState(false);
 
   const refreshEngine = useCallback(async () => {
     if (!canTranslate()) return;
@@ -122,51 +193,25 @@ export function ProjectPage() {
     }
   };
 
-  const exportBilingual = async () => {
+  /**
+   * Stops translation after the batch that is already running. Translations
+   * already written are kept: the helper reports how many finished.
+   */
+  const stopTranslation = async () => {
     if (!project) return;
     try {
-      const result = await saveSubtitleFile(
-        `${fileStem(project.title)}.japanese_chinese.srt`,
-        buildSrt(rows, "bilingual", srtBom),
-      );
-      if (result.mode === "cancelled") return;
+      const cancelled = await cancelTranslation(project.id);
       pushToast({
-        tone: "good",
-        title: "双语 SRT 已导出",
-        description:
-          result.mode === "file"
-            ? `${result.path} · ${formatBytes(result.bytes)}`
-            : "已通过浏览器下载。",
+        tone: cancelled ? "warn" : "bad",
+        title: cancelled ? "已请求停止翻译" : "没有正在运行的翻译",
+        description: cancelled
+          ? "当前这批返回后停止，已经写入的翻译会保留。"
+          : "这个项目此刻没有翻译任务。",
       });
     } catch (error) {
       pushToast({
         tone: "bad",
-        title: "导出失败",
-        description: error instanceof Error ? error.message : String(error),
-      });
-    }
-  };
-
-  const exportText = async () => {
-    if (!project) return;
-    try {
-      const result = await saveSubtitleFile(
-        `${fileStem(project.title)}.txt`,
-        buildPlainText(rows),
-      );
-      if (result.mode === "cancelled") return;
-      pushToast({
-        tone: "good",
-        title: "文本已导出",
-        description:
-          result.mode === "file"
-            ? `${result.path} · ${formatBytes(result.bytes)}`
-            : "已通过浏览器下载。",
-      });
-    } catch (error) {
-      pushToast({
-        tone: "bad",
-        title: "导出失败",
+        title: "无法停止翻译",
         description: error instanceof Error ? error.message : String(error),
       });
     }
@@ -181,7 +226,7 @@ export function ProjectPage() {
           description={
             hydration === "loading"
               ? "项目列表还在从本地数据库读取。"
-              : "项目可能已不存在，或本地数据库不可用。"
+              : "项目可能已被删除，或本地数据库不可用。"
           }
           action={
             <Button variant="secondary" size="sm" onClick={() => navigate("/")}>
@@ -212,6 +257,12 @@ export function ProjectPage() {
         actions={
           <div className="flex items-center gap-1.5">
             <ProjectStatusBadge status={project.status} />
+            <IconButton label="重命名项目" disabled={running} onClick={() => setRenameOpen(true)}>
+              <Pencil size={12} />
+            </IconButton>
+            <IconButton label="删除项目" disabled={running} onClick={() => setDeleteOpen(true)}>
+              <Trash2 size={12} />
+            </IconButton>
             {running ? (
               <Button size="sm" variant="ghost" icon={<Square size={11} />} onClick={() => void cancel(project.id)}>
                 停止识别
@@ -293,30 +344,42 @@ export function ProjectPage() {
             <Button
               size="xs"
               variant="secondary"
-              icon={translating ? <Loader2 size={11} className="animate-spin" /> : <Languages size={11} />}
-              disabled={rows.length === 0 || translating || !engine?.available}
-              title={engine?.hint ?? "用本机 llama.cpp + Qwen3-4B 自动翻译"}
-              onClick={() => void startTranslation()}
+              icon={<FileUp size={11} />}
+              disabled={running}
+              title="从已有的 SRT / ASS 文件恢复字幕"
+              onClick={() => setImportOpen(true)}
             >
-              {translating ? "翻译中…" : "自动翻译"}
+              导入字幕
             </Button>
+            {translating ? (
+              <Button
+                size="xs"
+                variant="secondary"
+                icon={<Square size={11} />}
+                onClick={() => void stopTranslation()}
+              >
+                取消翻译
+              </Button>
+            ) : (
+              <Button
+                size="xs"
+                variant="secondary"
+                icon={<Languages size={11} />}
+                disabled={rows.length === 0 || !engine?.available}
+                title={engine?.hint ?? "用本机 llama.cpp + Qwen3-4B 自动翻译"}
+                onClick={() => void startTranslation()}
+              >
+                自动翻译
+              </Button>
+            )}
             <Button
               size="xs"
-              variant="secondary"
+              variant="primary"
               icon={<Download size={11} />}
               disabled={rows.length === 0}
-              onClick={() => void exportBilingual()}
+              onClick={() => setExportOpen(true)}
             >
-              导出双语 SRT
-            </Button>
-            <Button
-              size="xs"
-              variant="ghost"
-              icon={<FileText size={11} />}
-              disabled={rows.length === 0}
-              onClick={() => void exportText()}
-            >
-              导出 TXT
+              导出…
             </Button>
           </div>
         </div>
@@ -335,8 +398,8 @@ export function ProjectPage() {
           />
         ) : (
           <div className="overflow-x-auto">
-            <div className="min-w-[720px] divide-y divide-line">
-              <div className="grid grid-cols-[36px_108px_minmax(0,1fr)_minmax(0,1fr)_76px] gap-3 px-4 py-2 text-[9.5px] font-semibold uppercase tracking-[0.08em] text-ink-3">
+            <div className="min-w-[820px] divide-y divide-line">
+              <div className="grid grid-cols-[36px_168px_minmax(0,1fr)_minmax(0,1fr)_76px] gap-3 px-4 py-2 text-[9.5px] font-semibold uppercase tracking-[0.08em] text-ink-3">
                 <span>#</span>
                 <span>时间</span>
                 <span>日语原文</span>
@@ -346,12 +409,10 @@ export function ProjectPage() {
               {rows.map((cue) => (
                 <div
                   key={cue.id}
-                  className="grid grid-cols-[36px_108px_minmax(0,1fr)_minmax(0,1fr)_76px] gap-3 px-4 py-2.5 hover:bg-panel-2/40"
+                  className="grid grid-cols-[36px_168px_minmax(0,1fr)_minmax(0,1fr)_76px] gap-3 px-4 py-2.5 hover:bg-panel-2/40"
                 >
                   <span className="pt-1.5 font-mono text-[10px] tabular-nums text-ink-3">{cue.order}</span>
-                  <span className="pt-1.5 font-mono text-[9.5px] leading-relaxed text-ink-3">
-                    {formatClock(cue.startMs)} → {formatClock(cue.endMs)}
-                  </span>
+                  <CueTimeFields cue={cue} onCommit={(startMs, endMs) => updateCue(cue.id, { startMs, endMs })} />
                   <textarea
                     value={cue.japanese}
                     rows={2}
@@ -385,6 +446,37 @@ export function ProjectPage() {
           </div>
         )}
       </Panel>
+
+      <Panel className="px-4 py-3">
+        <div className="flex flex-wrap items-center justify-between gap-2 text-[10.5px] text-ink-3">
+          <span>
+            第 1 条 {formatClock(rows[0]?.startMs ?? 0)} → 第 {rows.length} 条{" "}
+            {formatClock(rows[rows.length - 1]?.endMs ?? 0)}
+          </span>
+          <span className="inline-flex items-center gap-1">
+            <Plus size={11} /> 时间可直接在该行输入，回车或离开输入框即保存
+          </span>
+        </div>
+      </Panel>
+
+      <ExportModal
+        open={exportOpen}
+        onClose={() => setExportOpen(false)}
+        projects={[{ projectId: project.id, title: project.title, cues: rows }]}
+      />
+      <ImportSubtitlesModal
+        open={importOpen}
+        onClose={() => setImportOpen(false)}
+        projectId={project.id}
+        existingCount={rows.length}
+      />
+      <RenameProjectModal open={renameOpen} project={project} onClose={() => setRenameOpen(false)} />
+      <DeleteProjectModal
+        open={deleteOpen}
+        project={project}
+        onClose={() => setDeleteOpen(false)}
+        onDeleted={() => navigate("/")}
+      />
     </div>
   );
 }

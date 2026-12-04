@@ -3,28 +3,53 @@ import { Link, useSearchParams } from "react-router-dom";
 import {
   ArrowRight,
   Captions,
+  CheckSquare,
   CircleAlert,
+  Download,
   FolderPlus,
   Loader2,
+  Pencil,
   RefreshCw,
-  Square,
+  Square as StopSquare,
+  Trash2,
   TriangleAlert,
 } from "lucide-react";
-import type { AsrEngineStatus, Project } from "@/domain/types";
+import type { AsrEngineStatus, Project, SubtitleCue } from "@/domain/types";
 import { formatBytes, formatRelative, truncateMiddle } from "@/lib/format";
 import { canTranscribe, getAsrEngineStatus } from "@/services/asrService";
+import { loadProjectCues } from "@/services/projectService";
 import { useAppStore } from "@/store/appStore";
 import { useProjectStore } from "@/store/projectStore";
 import { Panel, SectionHeading } from "@/components/ui/Panel";
-import { Button } from "@/components/ui/Button";
+import { Button, IconButton } from "@/components/ui/Button";
 import { Badge } from "@/components/ui/Badge";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Progress } from "@/components/ui/Progress";
 import { ProjectStatusBadge } from "@/components/domain/StatusBadges";
 import { NewProjectModal } from "@/features/projects/NewProjectModal";
+import {
+  DeleteProjectModal,
+  RenameProjectModal,
+  TrashModal,
+} from "@/features/projects/ProjectDialogs";
+import { ExportModal } from "@/features/export/ExportModal";
 import { cn } from "@/lib/cn";
 
-function ProjectRow({ project, engineReady }: { project: Project; engineReady: boolean }) {
+function ProjectRow({
+  project,
+  engineReady,
+  selected,
+  onSelect,
+  onRename,
+  onDelete,
+}: {
+  project: Project;
+  engineReady: boolean;
+  selected: boolean;
+  onSelect: (selected: boolean) => void;
+  onRename: () => void;
+  onDelete: () => void;
+}) {
   const transcribe = useProjectStore((state) => state.transcribe);
   const cancel = useProjectStore((state) => state.cancel);
   const progress = useProjectStore((state) => state.progress[project.id]);
@@ -52,6 +77,21 @@ function ProjectRow({ project, engineReady }: { project: Project; engineReady: b
 
   return (
     <div className="flex flex-col gap-3 px-4 py-3.5 sm:flex-row sm:items-center">
+      <button
+        type="button"
+        role="checkbox"
+        aria-checked={selected}
+        aria-label={`选择 ${project.title}`}
+        onClick={() => onSelect(!selected)}
+        className={cn(
+          "inline-flex size-5 shrink-0 items-center justify-center rounded-[5px] border transition-colors",
+          selected
+            ? "border-accent/40 bg-accent/15 text-accent"
+            : "border-line-strong text-transparent hover:border-line-strong hover:bg-panel-3",
+        )}
+      >
+        <CheckSquare size={11} />
+      </button>
       <div
         className="hidden size-10 shrink-0 rounded-[8px] sm:block"
         style={{
@@ -86,11 +126,17 @@ function ProjectRow({ project, engineReady }: { project: Project; engineReady: b
       </div>
 
       <div className="flex shrink-0 items-center gap-1.5">
+        <IconButton label="重命名项目" disabled={running} onClick={onRename}>
+          <Pencil size={11} />
+        </IconButton>
+        <IconButton label="删除项目" disabled={running} onClick={onDelete}>
+          <Trash2 size={11} />
+        </IconButton>
         {running ? (
           <Button
             size="xs"
             variant="ghost"
-            icon={<Square size={10} />}
+            icon={<StopSquare size={10} />}
             onClick={() => void cancel(project.id)}
           >
             停止
@@ -129,6 +175,18 @@ export function HomePage() {
   const [engine, setEngine] = useState<AsrEngineStatus | null>(null);
   const [engineError, setEngineError] = useState<string | null>(null);
   const [checking, setChecking] = useState(false);
+  const [selected, setSelected] = useState<string[]>([]);
+  const [renaming, setRenaming] = useState<Project | null>(null);
+  const [deleting, setDeleting] = useState<Project | null>(null);
+  const [trashOpen, setTrashOpen] = useState(false);
+  const trash = useProjectStore((state) => state.trash);
+  const loadTrash = useProjectStore((state) => state.loadTrash);
+  const [exportOpen, setExportOpen] = useState(false);
+  const [exportProjects, setExportProjects] = useState<
+    Array<{ projectId: string; title: string; cues: SubtitleCue[] }>
+  >([]);
+  const [loadingExport, setLoadingExport] = useState(false);
+  const pushToast = useAppStore((state) => state.pushToast);
 
   const refreshEngine = useCallback(async () => {
     setChecking(true);
@@ -146,7 +204,46 @@ export function HomePage() {
     void refreshEngine();
   }, [refreshEngine]);
 
+  // The trash lives in the database too; reading it on open means a project
+  // deleted in an earlier launch can still be restored here.
+  useEffect(() => {
+    if (canTranscribe()) void loadTrash();
+  }, [loadTrash]);
+
   const ready = engine?.available ?? false;
+  const selectedProjects = projects.filter((project) => selected.includes(project.id));
+
+  /**
+   * A batch export needs each selected project's cues. They are read through
+   * the same command the project page uses; a read failure names the project
+   * and exports nothing.
+   */
+  const openBatchExport = async () => {
+    setLoadingExport(true);
+    try {
+      const loaded = [];
+      for (const project of selectedProjects) {
+        try {
+          const cues = await loadProjectCues(project.id);
+          loaded.push({ projectId: project.id, title: project.title, cues });
+        } catch (error) {
+          throw new Error(
+            `读取「${project.title}」的字幕失败：${error instanceof Error ? error.message : String(error)}`,
+          );
+        }
+      }
+      setExportProjects(loaded);
+      setExportOpen(true);
+    } catch (error) {
+      pushToast({
+        tone: "bad",
+        title: "无法批量导出",
+        description: error instanceof Error ? error.message : String(error),
+      });
+    } finally {
+      setLoadingExport(false);
+    }
+  };
 
   return (
     <div className="space-y-4 animate-fade-up">
@@ -155,13 +252,25 @@ export function HomePage() {
         title="日语人声 → 文字"
         description="导入视频，Whisper 在本机识别日语对白，Qwen3-4B 在本地翻译成中文；校对后可导出日语、中文或日中双语字幕。"
         actions={
-          <Button
-            variant="primary"
-            icon={<FolderPlus size={13} />}
-            onClick={() => setNewOpen(true)}
-          >
-            导入视频
-          </Button>
+          <div className="flex items-center gap-1.5">
+            {selected.length > 0 && (
+              <Button
+                variant="secondary"
+                icon={loadingExport ? <Loader2 size={12} className="animate-spin" /> : <Download size={12} />}
+                disabled={loadingExport}
+                onClick={() => void openBatchExport()}
+              >
+                批量导出 {selected.length}
+              </Button>
+            )}
+            <Button
+              variant="primary"
+              icon={<FolderPlus size={13} />}
+              onClick={() => setNewOpen(true)}
+            >
+              导入视频
+            </Button>
+          </div>
         }
       />
 
@@ -254,7 +363,30 @@ export function HomePage() {
             <h3 className="text-[13px] font-semibold text-ink">视频项目</h3>
             <p className="mt-0.5 text-[10.5px] text-ink-3">识别结果保存在本地 SQLite，不上传。</p>
           </div>
-          <Badge tone="neutral">{projects.length}</Badge>
+          <div className="flex items-center gap-2">
+            <Button
+              size="xs"
+              variant="ghost"
+              icon={<Trash2 size={11} />}
+              onClick={() => setTrashOpen(true)}
+            >
+              回收站{trash.length > 0 ? ` ${trash.length}` : ""}
+            </Button>
+            {projects.length > 0 && (
+              <button
+                type="button"
+                onClick={() =>
+                  setSelected(
+                    selected.length === projects.length ? [] : projects.map((project) => project.id),
+                  )
+                }
+                className="text-[10.5px] text-ink-3 transition-colors hover:text-ink-2"
+              >
+                {selected.length === projects.length ? "取消全选" : "全选"}
+              </button>
+            )}
+            <Badge tone="neutral">{projects.length}</Badge>
+          </div>
         </div>
         {projects.length === 0 ? (
           <EmptyState
@@ -270,16 +402,42 @@ export function HomePage() {
         ) : (
           <div className="divide-y divide-line">
             {projects.map((project) => (
-              <ProjectRow key={project.id} project={project} engineReady={ready} />
+              <ProjectRow
+                key={project.id}
+                project={project}
+                engineReady={ready}
+                selected={selected.includes(project.id)}
+                onSelect={(checked) =>
+                  setSelected((current) =>
+                    checked
+                      ? [...new Set([...current, project.id])]
+                      : current.filter((id) => id !== project.id),
+                  )
+                }
+                onRename={() => setRenaming(project)}
+                onDelete={() => setDeleting(project)}
+              />
             ))}
           </div>
         )}
       </Panel>
 
-      <NewProjectModal
-        open={newOpen}
-        onClose={() => setNewOpen(false)}
+      <NewProjectModal open={newOpen} onClose={() => setNewOpen(false)} />
+      <RenameProjectModal open={renaming !== null} project={renaming} onClose={() => setRenaming(null)} />
+      <DeleteProjectModal
+        open={deleting !== null}
+        project={deleting}
+        onClose={() => setDeleting(null)}
+        onDeleted={(projectId) =>
+          setSelected((current) => current.filter((id) => id !== projectId))
+        }
       />
+      <ExportModal
+        open={exportOpen}
+        onClose={() => setExportOpen(false)}
+        projects={exportProjects}
+      />
+      <TrashModal open={trashOpen} onClose={() => setTrashOpen(false)} />
     </div>
   );
 }

@@ -2,6 +2,8 @@
 
 本文件面向所有接手 KoeSub Studio 的开发者与 AI Agent。**第 0 步先读 `CLAUDE.md`**（先思考、最小实现、外科式改动、可验证目标）。
 
+> **沟通语言：与本项目用户的所有回复一律使用中文。** 代码、标识符、日志、报错文案按既有约定保留原语言，不要因为这条规则改动它们。
+
 ## 1. 项目一句话
 
 KoeSub Studio 是一个本地优先的桌面工具：**导入视频 → 用 FFmpeg 提取音频（可选 HTDemucs 分离人声）→ 用本机 whisper.cpp 识别日语人声 → 用本机 llama.cpp + Qwen3-4B 翻译中文 → 人工校对 → 保存并导出日中双语字幕**。
@@ -12,9 +14,9 @@ KoeSub Studio 是一个本地优先的桌面工具：**导入视频 → 用 FFmp
 
 **v0.1 核心链路 — `IN_PROGRESS`（代码完成，真实识别与 macOS GPU 推理已实测；等待人工界面走查）。**
 
-自动化测试：前端 15 文件 / 90 项（含 5 个 jsdom 页面测试）、Rust 88 passed / 4 ignored；`.github/workflows/ci.yml` 在 `macos-latest` 与 `windows-latest` 跑测试与构建，`.github/workflows/build.yml` 产 `.dmg` / NSIS `.exe`（均未在 GitHub 上跑过）。
+自动化测试：前端 23 文件 / 174 项（含 7 个 jsdom 页面测试）、Rust 106 passed / 4 ignored；`.github/workflows/ci.yml` 在 `macos-latest` 与 `windows-latest` 跑测试与构建，`.github/workflows/build.yml` 产 `.dmg` / NSIS `.exe`（均未在 GitHub 上跑过）。
 
-已完成：whisper.cpp CLI 适配（检测、音轨提取、可关闭的人声加强、可选 HTDemucs AI 人声分离、进度、取消、JSON 解析）、识别结果落库、原文校对与双语编辑（`chinese` / `status` 回写）、本地 llama.cpp + Qwen3-4B 整项目翻译（分批 JSON、失败不写入）、逐条确认校对、日中双语 SRT / TXT 导出、四个页面（工作台 / 结果 / 模型 / 设置）、FFmpeg / llama.cpp 一键安装、模型下载器。
+已完成：whisper.cpp CLI 适配（检测、音轨提取、可关闭的人声加强、可选 HTDemucs AI 人声分离、进度、取消、JSON 解析）、识别结果落库、原文校对与双语编辑（`chinese` / `status` 回写）、时间轴改开始/结束毫秒（先校验再写）、本地 llama.cpp + Qwen3-4B 整项目翻译（分批 JSON、失败不写入、可取消）、逐条确认校对、日中双语 SRT / ASS / TXT 导出（日语 / 中文 / 双语、UTF-8 BOM、LF / CRLF、文件名前缀、覆盖确认、可选导出报告）、单项目与多项目批量导出、项目重命名 / 删除与回收站恢复（软删除，字幕与译文保留）、从 SRT / ASS 导入字幕（替换现有字幕并置为待校对）、识别模型在设置里可选、四个页面（工作台 / 结果 / 模型 / 设置）、FFmpeg / llama.cpp 一键安装、模型下载器。
 
 macOS 端 GPU 已实测（2026-12-02）：Whisper turbo 默认走 Metal（`-ng` 对比 encode 快 10.7 倍），Qwen3-4B 的 37/37 层卸载到 MTL0（prompt 489 vs 82.5 tok/s、生成 47.3 vs 26.0 tok/s），单批 8 条翻译 8/8 解析成功。
 

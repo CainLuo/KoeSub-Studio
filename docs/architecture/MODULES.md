@@ -25,7 +25,13 @@ features ─► store ─► domain
 | `labels.ts` | 中文标签、Tone 映射、状态文案 | 新枚举值必须在此补齐 |
 | `defaultSettings.ts` | 默认设置 | 新设置项需同时更新类型与设置页 |
 | `quality.ts` | 字幕 QC：时长、重叠、空文本、长句 | 规则阈值集中为常量 |
-| `srt.ts` | SRT 构建与浏览器下载 | 后续支持 VTT/ASS 时新增同构 builder |
+| `srt.ts` | SRT / 纯文本构建、变体与格式文件名、浏览器下载 | 新格式在此选文件名；线尾由 `subtitleText.ts` 重写 |
+| `subtitleText.ts` | 两侧文本拼接与 LF/CRLF 重写（先归一化，幂等） | 新增变体先在此定义 `SubtitleVariant` 与 `cueText` |
+| `ass.ts` | ASS v4.00+ 脚本：Default 样式、`\N` 换行、花括号中和、centisecond 时刻 | 新增样式 / 标题属于产品决策，先记 `DECISIONS.md` |
+| `timeline.ts` | 字幕开始/结束时间校验（`readCueTiming`） | 新增时间格式先在 `lib/format.ts` 的 `parseTimecode` 支持 |
+| `exportReport.ts` | 导出报告：条数、缺语言、时间轴无效与重叠统计 | 新增质量项同时在 `TEST_REPORT.md` 口径说明 |
+| `exportPlan.ts` | 导出文件计划与重名检测（纯函数，不写盘） | 新增保存方式或命名规则先在此加分支 |
+| `importSubtitles.ts` | SRT / ASS 读入：按 `[Events]` 的 `Format:` 取列、双语拆分、坏块计数 | 新格式先在此返回 `ParseOutcome`，不要在组件里解析；读不出的块只计数，不修 |
 | `downloadSource.ts` | 官方源 / 国内镜像的标签与模型 URL 改写（仅 `huggingface.co` → `hf-mirror.com`） | 新增镜像先实测可用性且确认是同一份 SHA-256，再在此加映射（ADR-025） |
 
 ## 3. 数据层 `src/data/`
@@ -49,6 +55,8 @@ features ─► store ─► domain
 - 所有结构性编辑调用 `reorder` 重排 `order`。
 - 订阅器检测 `cues` 引用变化，300 ms 合并后调用 `saveProjectCues`；快照在排队时捕获，切换项目不会串写。
 - `addProject` 不切换 activeProject（ADR-006）。
+- `removeProject` 调 `delete_project`（软删除）后把项目放进本地 `trash`；`restoreProject` 先 `restore_project`，再 `refreshProjects` + `loadTrash` 重新读库。
+- `importSubtitleCues` 写完后重读字幕与项目列表，界面显示的是库里存的东西，而不是刚解析的数组（ADR-035）。
 
 ### `runtimeStore`
 - 安装时从 `appStore.settings.downloadSource` 取下载源并传给后端；镜像只换传输，摘要仍由后端校验（ADR-025）。
@@ -72,13 +80,13 @@ features ─► store ─► domain
 | 文件 | 职责 | 注意 |
 | --- | --- | --- |
 | `labService.ts` | 兼容性体检调 `run_compatibility_test`（真实文件检查）；推理仍是占位，抛 `EngineUnavailableError` | 不得伪造任何推理指标；体检记录标 `inspection` |
-| `exportService.ts` | 桌面弹保存对话框并调 `write_subtitle_file`；批量导出先 `plan_subtitle_export` 再 `export_subtitles`；浏览器回退下载 | 取消不写文件；不做格式/编码改写（BOM 已在 `buildSrt`）；覆盖确认由界面先问、后端再独立拒绝一次 |
+| `exportService.ts` | 桌面弹保存对话框并调 `write_subtitle_file`；批量导出先 `plan_subtitle_export` 再 `export_subtitles`；浏览器回退下载 | 取消不写文件；保存对话框的过滤按文件扩展名（`.srt` / `.ass` / `.txt`）选；格式/编码已在 domain 里定下；覆盖确认由界面先问、后端再独立拒绝一次（ADR-027） |
 | `runtimeService.ts` | 运行时目录与安装：`list_runtimes`、`install_runtime`、`cancel_runtime_install`、`remove_runtime` 与 `runtime-install-progress` 事件 | 浏览器抛 `RuntimeServiceUnavailableError`；`cancelled` 与 `failed` 用 `kind` 区分，不靠消息文本；不推算进度（ADR-024） |
 | `systemService.ts` | 调用 `get_hardware_profile` 并映射契约；浏览器内抛 `HardwareProbeUnavailableError`；另导出 WebView 报告的逻辑核心数 | 不得填写型号、内存、GPU 或加速后端；未报告字段保持 `null` |
-| `projectService.ts` | 项目与字幕的 SQLite 命令桥：`list_projects`、`create_project`、`load_project_cues`、`save_project_cues` | 浏览器内抛 `PersistenceUnavailableError`，不假装已保存 |
+| `projectService.ts` | 项目与字幕的 SQLite 命令桥：`list_projects`、`create_project`、`delete_project`（软删除）、`rename_project`、`list_deleted_projects`、`restore_project`、`load_project_cues`、`save_project_cues`、`read_subtitle_file`、`import_project_cues` | 浏览器内抛 `PersistenceUnavailableError`，不假装已保存（ADR-027） |
 | `settingsService.ts` | 设置快照的持久化：桌面走 `load_settings` / `save_settings`，浏览器预览走 `localStorage` | 只保留当前 `AppSettings` 认识的键；空快照返回空对象，不拿默认值冒充已保存（ADR-020） |
 | `modelService.ts` | 模型命令桥：`download_model`、`cancel_download`、`list_model_files`、`remove_model_files` 与 `model-download-progress` 事件 | 浏览器内抛 `ModelServiceUnavailableError`；进度只来自后端事件，不推算 |
-| `dialogService.ts` | 原生文件/目录选择：`pickMediaFile`（视频/音频过滤）、`pickDirectory`、`canPickFiles` | 只返回路径，不读取或复制文件；取消返回 `null`，浏览器内抛 `FilePickerUnavailableError`；权限仅 `dialog:allow-open`（ADR-018） |
+| `dialogService.ts` | 原生文件/目录选择：`pickMediaFile`（视频/音频过滤）、`pickSubtitleFile`（`.srt` / `.ass` / `.ssa`）、`pickDirectory`、`canPickFiles` | 只返回路径，不读取或复制文件；取消返回 `null`，浏览器内抛 `FilePickerUnavailableError`；权限仅 `dialog:allow-open`（ADR-018） |
 | `mediaService.ts` | 调用 `inspect_media_path` 校验路径存在且为文件 | 浏览器内抛 `MediaProbeUnavailableError`；`exists` / `isFile` 直接来自 `fs::metadata`，不推测 |
 | `desktopBridge.ts` | 检测 Tauri 环境并调用 `get_build_info` | 浏览器返回 `null`，不伪造 |
 

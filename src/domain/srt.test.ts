@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
 import type { SubtitleCue } from "@/domain/types";
-import { buildPlainText, buildSrt, fileStem, subtitleFileName } from "@/domain/srt";
+import {
+  applyLineEnding,
+  buildPlainText,
+  buildSrt,
+  fileStem,
+  plainTextFileName,
+  subtitleFileName,
+} from "@/domain/srt";
 
 function cue(overrides: Partial<SubtitleCue> & { id: string }): SubtitleCue {
   return {
@@ -71,6 +78,36 @@ describe("subtitleFileName", () => {
   it("uses the variant name with an optional prefix", () => {
     expect(subtitleFileName("bilingual", "")).toBe("japanese_chinese.srt");
     expect(subtitleFileName("chinese", " EP01 ")).toBe("EP01.chinese.srt");
+  });
+
+  it("follows the chosen format", () => {
+    expect(subtitleFileName("japanese", "", "ass")).toBe("japanese.ass");
+    expect(subtitleFileName("bilingual", "EP01", "ass")).toBe(
+      "EP01.japanese_chinese.ass",
+    );
+    expect(subtitleFileName("chinese", "EP01", "txt")).toBe("EP01.transcript.txt");
+  });
+});
+
+describe("line endings", () => {
+  it("rewrites LF as CRLF without doubling the carriage return", () => {
+    expect(applyLineEnding("a\nb", "crlf")).toBe("a\r\nb");
+    expect(applyLineEnding("a\r\nb", "crlf")).toBe("a\r\nb");
+    expect(applyLineEnding("a\r\nb", "lf")).toBe("a\nb");
+  });
+
+  it("writes CRLF into an SRT document when asked", () => {
+    const srt = buildSrt([cue({ id: "a" })], "japanese", false, "crlf");
+    expect(srt).toBe("1\r\n00:00:00,000 --> 00:00:01,000\r\nこんにちは。\r\n");
+    expect(srt).not.toMatch(/[^\r]\n/);
+  });
+
+  it("writes CRLF into the plain transcript when asked", () => {
+    expect(buildPlainText([cue({ id: "a" })], "crlf")).toBe("こんにちは。\r\n");
+  });
+
+  it("names the plain transcript with one stable file name", () => {
+    expect(plainTextFileName).toBe("transcript.txt");
   });
 });
 

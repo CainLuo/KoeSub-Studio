@@ -26,6 +26,55 @@ export async function createProjectRecord(project: Project): Promise<void> {
   await invoke("create_project", { project });
 }
 
+/** Moves a project to the trash; its cues and review status stay in the database. */
+export async function deleteProjectRecord(projectId: string): Promise<void> {
+  assertDesktop();
+  await invoke("delete_project", { projectId });
+}
+
+/** Projects in the trash, most recently deleted first. */
+export async function listDeletedProjects(): Promise<Project[]> {
+  assertDesktop();
+  return invoke<Project[]>("list_deleted_projects");
+}
+
+/** Restores a trashed project with its cues and review status untouched. */
+export async function restoreProjectRecord(projectId: string): Promise<void> {
+  assertDesktop();
+  await invoke("restore_project", { projectId });
+}
+
+/** One subtitle file read as text: the picker only returns a path. */
+export interface SubtitleFile {
+  path: string;
+  /** Raw UTF-8 text, BOM included; the parser strips what it must. */
+  contents: string;
+  bytes: number;
+}
+
+export async function readSubtitleFile(path: string): Promise<SubtitleFile> {
+  assertDesktop();
+  return invoke<SubtitleFile>("read_subtitle_file", { path });
+}
+
+/**
+ * Replaces the cue list with an imported file and marks the project ready. The
+ * backend never attributes a recognition model: nothing was recognized.
+ */
+export async function importProjectCues(
+  projectId: string,
+  cues: SubtitleCue[],
+): Promise<number> {
+  assertDesktop();
+  return invoke<number>("import_project_cues", { projectId, cues });
+}
+
+/** Renames a project without touching its cues or video path. */
+export async function renameProjectRecord(projectId: string, title: string): Promise<void> {
+  assertDesktop();
+  await invoke("rename_project", { projectId, title });
+}
+
 export async function loadProjectCues(projectId: string): Promise<SubtitleCue[]> {
   assertDesktop();
   return invoke<SubtitleCue[]>("load_project_cues", { projectId });

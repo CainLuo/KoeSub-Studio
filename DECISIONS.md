@@ -364,3 +364,33 @@
   7. **覆盖率只接前端**：`@vitest/coverage-v8` + `npm run test:coverage`。Rust 行覆盖率需要 `cargo-llvm-cov`，未安装也不进 CI（避免拖慢矩阵），需要时本地运行。
 - **影响**：新增 29 个 dev 依赖包（均只用于测试）、5 个 `.test.tsx`、2 个 store 测试、CI 与打包 workflow；前端测试从 56 增至 90、Rust 从 92 个测试属性中 88 个本地跑到。CI 会在 Windows 上真实编译 `cfg(windows)` 分支，但本机无法预先验证，因此 Windows 结果以第一次 CI 日志为准。macOS 的 WebView 无法用 tauri-driver 自动化，macOS 界面验证仍是 jsdom 组件测试 + 人工走查（与 ADR-020 的验证边界一致）。
 - **替代方案（未采用）**：Playwright / Cypress（Tauri 的 WebView 不在浏览器里，macOS 没有 WebDriver，只能测 `npm run dev` 的浏览器预览，测不到桌面能力）；把 `TESTING.md` 的旧 A 项直接标成已通过（那些文件已删，等于伪造结果）；用 `cargo test` 全量跑 Windows 打包（需要额外工具链与更长 CI 时间，先用 `--lib` 守住逻辑）。
+
+## ADR-034：补齐导出/项目管理缺口时的取舍
+
+- **背景**：2026-12-04 的只读审计列出 7 项产品缺口（删项目、选 Whisper 模型、取消翻译、时间轴编辑、单语 SRT、批量导出入口、ASS/CRLF/导出报告）。用户要求全部补齐，并同时补 UI、自动化与单元测试。
+- **决策**：
+  1. **删除/重命名只动数据库**：`delete_project` 依赖 schema 的 `ON DELETE CASCADE` 带走字幕，视频文件永远不动；确认框同时说明这两点。`rename_project` 只改 `title` 与 `updatedAt`，`originalTitle` 保留导入时的文件信息。空名与超 120 字在写库前拒绝。
+  2. **识别模型存 `asrModelId`，`null` = 第一个已安装**：`model_files` 行仍是唯一证据，设置里选的模型被卸载时回退到第一个已安装的并在 `asr_engine_status.hint` 里说明，不让一个过期设置让识别变成不可用。设置里只列已校验的变体。
+  3. **取消翻译复用已有命令**：只提示「当前这批返回后停止」，已写入的译文保留，不删除、不回滚。
+  4. **时间轴编辑先校验后写**：`readCueTiming` 接受 `HH:MM:SS,mmm` 与 `MM:SS.mmm`，结束不晚于开始时拒绝并还原输入。不自动重排相邻字幕。
+  5. **ASS 用最小实现**：一个 `Default` 样式、一条字幕一个 `Dialogue`；换行写成 `\N`，`{`/`}` 中和为全角，否则 libass 会把它当成 override 块并悄悄丢样式。时刻四舍五入到 10 ms（ASS 只有 centisecond）。不做 karaoke、特效或逐字定位。
+  6. **换行与前缀进设置快照**：`exportLineEnding`、`exportFileNamePrefix`、`asrModelId` 都存进 `settings` 的 JSON，不需要新迁移；`settings_commands` 原样读写，旧快照缺键时由前端默认值补齐。这一条刻意不改变 `settings` 表结构。
+  7. **导出对话框取代两个按钮**：格式（SRT/ASS/TXT）× 语言 × BOM × 换行 × 前缀 × 逐个另存/同一目录 × 报告；文件名与冲突在写之前由 `planExportFiles` / `duplicateFileNames` 算出，重名整批先拒绝，覆盖仍由界面先问、后端再独立拒绝。报告只统计已保存的字幕，不补语言、不修时间轴。
+  8. **版本号从 `package.json` 注入**：关于面板原来写死 `0.1.0`，与 `0.1.1` 不符；改为 `vite.config.ts` 的 `define` 注入 `__APP_VERSION__`，不再手写。
+- **影响**：新增 5 个 domain 模块、1 个 feature 目录、2 个 Rust 命令与 6 项 Rust 测试；`AppSettings` 新增 3 个字段（无迁移）；前端测试 90 → 141、Rust 89 → 95。ASS 与 CRLF 只验证了生成字节，未在真实播放器打开；目录选择、覆盖确认、重命名/删除确认仍需人工点击。
+- **替代方案（未采用）**：用 ffmpeg 转码成 ASS（引入运行时依赖，且转码会丢原来没有的样式）；把 `asrModelId` 存成新的 `settings` 行/迁移（JSON 快照已够，避免 schema 变更）；在删除时同时删视频文件（用户没有要求，且不可恢复）；批量导出自动在项目名重复时加序号（会悄悄改文件名，不如先拒绝并让用户改前缀）。
+
+## ADR-035：删除进回收站，字幕从文件导入
+
+- **背景**：项目删掉后再想「再校验一遍」只能重跑识别：`delete_project` 是硬删除，`cues` 由 `ON DELETE CASCADE` 带走，应用也没有任何字幕导入路径。用户要求补两条回来的路。
+- **决策**：
+  1. **删除 = 软删除 + 回收站**：迁移 v4 给 `projects` 加 `deleted_at`，`list` 过滤它，新增 `list_deleted` / `restore`。不改成「`DELETE` 之后再留一份副本表」：字幕、译文与 `status` 必须和项目一起回来，schema 的级联正好保证它们同生共死，软删除让「同生」不变成「同死」。
+  2. **状态由后端说，界面不猜**：`restore_project` 只在 `deleted_at IS NOT NULL` 时返回成功；恢复后 store 重新 `list_projects` + `list_deleted_projects`，而不是把项目从本地 `trash` 数组挪回 `projects`。
+  3. **不做彻底删除与自动清理**：本轮没有要求，且删数据不可逆；宁可占空间，回收站的行会一直保留（写进 README 的已知限制）。
+  4. **解析放在前端 domain**：SRT / ASS 是纯文本，`parseSrt` / `parseAss` / `importSubtitleFile` 都是纯函数，能在 Vitest 里直接驱动；Rust 只负责读文件与写库。解析规则不散落在组件里。
+  5. **语言由用户显式选择**：SRT 的行没有「这是日文还是中文」的标记。双语按「第一行日文、其余中文」（与本应用导出的双语文件一致）；只有一行时中文留空并计数，绝不把日文复制到中文侧。ASS 用 `Format:` 的列名取 Start/End/Text，`Text` 不在最后一列时拒绝而不是猜。
+  6. **导入后一律 `needs_review`**：字幕文件不携带审核状态。声称「已确认」就是把文件里没有的事实写进数据库。
+  7. **导入与识别共用同一张表、不同的入口**：`import_project_cues` 在一个事务里替换字幕并 `mark_ready`，但不写 `asr_models_json`、不改 `duration_ms`；`durationMs` 仍只来自真实媒体探测。
+  8. **编码只收 UTF-8**：UTF-16 以 BOM 识别后直接报错并提示另存为 UTF-8；不做编码猜测，因为猜错会静默改字。
+- **影响**：迁移 v4（`SCHEMA_VERSION = 4`）、2 个新命令（`list_deleted_projects` / `restore_project`）、新模块 `subtitle_import.rs`（`read_subtitle_file` / `import_project_cues`）、前端 1 个 domain 模块与 2 个对话框；前端 141 → 174、Rust 95 → 106。未验证：真实窗口点击、第三方字幕文件、真实旧库的 v4 升级。
+- **替代方案（未采用）**：删除时把字幕导出到固定目录再靠导入找回（会在用户没选的地方写文件，且删除本身仍不可撤销）；把 `deleted_at` 放进 `settings`（项目级状态属于 `projects` 行）；`DELETE` + `deleted_projects` 副本表（要复制全部字幕，且两份数据会不同步）；自动把导入的字幕标成 `confirmed`（伪造审核状态）；按文件内容猜语言（中日常共用汉字，猜错就是错译）。

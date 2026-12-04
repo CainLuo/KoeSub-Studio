@@ -17,7 +17,7 @@ use rusqlite::Connection;
 
 /// Version of the schema this build expects. A database with a newer version
 /// than this is reported, never silently downgraded.
-pub const SCHEMA_VERSION: i32 = 3;
+pub const SCHEMA_VERSION: i32 = 4;
 
 struct Migration {
     version: i32,
@@ -36,6 +36,10 @@ const MIGRATIONS: &[Migration] = &[
     Migration {
         version: 3,
         sql: include_str!("migrations/003_runtime_components.sql"),
+    },
+    Migration {
+        version: 4,
+        sql: include_str!("migrations/004_project_trash.sql"),
     },
 ];
 

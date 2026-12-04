@@ -25,15 +25,10 @@ export async function saveSubtitleFile(
     return { mode: "download" };
   }
 
-  const extension = fileName.split(".").pop()?.toLowerCase() === "txt" ? "txt" : "srt";
   const path = await save({
     title: "保存识别结果",
     defaultPath: fileName,
-    filters: [
-      extension === "txt"
-        ? { name: "纯文本", extensions: ["txt"] }
-        : { name: "SRT 字幕", extensions: ["srt"] },
-    ],
+    filters: [saveFilter(fileName)],
   });
   if (typeof path !== "string" || path.trim().length === 0) {
     return { mode: "cancelled" };
@@ -48,6 +43,18 @@ export async function saveSubtitleFile(
   } catch (error) {
     throw error instanceof Error ? error : new Error(String(error));
   }
+}
+
+/**
+ * The dialog filter for one file name. A subtitle name always carries its
+ * extension, so the filter follows the name instead of guessing from the
+ * caller.
+ */
+function saveFilter(fileName: string): { name: string; extensions: string[] } {
+  const extension = fileName.split(".").pop()?.toLowerCase() ?? "";
+  if (extension === "txt") return { name: "纯文本", extensions: ["txt"] };
+  if (extension === "ass") return { name: "ASS 字幕", extensions: ["ass"] };
+  return { name: "SRT 字幕", extensions: ["srt"] };
 }
 
 /** True when the app can show an OS save dialog (desktop shell only). */

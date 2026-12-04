@@ -14,6 +14,7 @@ mod runtime_commands;
 mod runtimes;
 mod separation;
 mod settings_commands;
+mod subtitle_import;
 mod translation;
 
 /// Loopback HTTP server and fixtures used only by the test suites.
@@ -107,6 +108,12 @@ pub fn run() {
             project_commands::create_project,
             project_commands::load_project_cues,
             project_commands::save_project_cues,
+            project_commands::delete_project,
+            project_commands::rename_project,
+            project_commands::list_deleted_projects,
+            project_commands::restore_project,
+            subtitle_import::read_subtitle_file,
+            subtitle_import::import_project_cues,
             settings_commands::load_settings,
             settings_commands::save_settings,
             media::inspect_media_path,

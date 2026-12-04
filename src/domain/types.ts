@@ -106,10 +106,25 @@ export interface RuntimeComponent {
 
 export type DownloadSource = "official" | "mirror";
 
+/** `crlf` exists for players on Windows that mangle LF-only subtitle files. */
+export type LineEnding = "lf" | "crlf";
+
+/** Formats the export dialog can build. SRT and ASS are timed, TXT is not. */
+export type ExportFormat = "srt" | "ass" | "txt";
+
 export interface AppSettings {
   theme: "dark" | "light";
   density: "comfortable" | "compact";
   modelDirectory: string;
+  /**
+   * `model_files.model_id` to recognize with, or `null` for "the first
+   * installed one". Kept in settings so a second Whisper model can be chosen
+   * without guessing which row the database returns first.
+   */
+  asrModelId: string | null;
+  /** Bumped into every batch export file name; empty keeps the bare name. */
+  exportFileNamePrefix: string;
+  exportLineEnding: LineEnding;
   /** Threads handed to whisper-cli. */
   cpuThreads: number;
   /** Speech isolation before whisper.cpp: dialogue extraction, denoise, levelling. */

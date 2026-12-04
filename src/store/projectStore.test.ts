@@ -7,8 +7,13 @@ const listenTranscriptionMock = vi.fn();
 const transcribeProjectMock = vi.fn();
 
 const createProjectRecordMock = vi.fn();
+const deleteProjectRecordMock = vi.fn();
+const importProjectCuesMock = vi.fn();
+const listDeletedProjectsMock = vi.fn();
 const listProjectsMock = vi.fn();
 const loadProjectCuesMock = vi.fn();
+const renameProjectRecordMock = vi.fn();
+const restoreProjectRecordMock = vi.fn();
 const saveProjectCuesMock = vi.fn();
 
 vi.mock("@/services/asrService", () => ({
@@ -21,8 +26,15 @@ vi.mock("@/services/asrService", () => ({
 vi.mock("@/services/projectService", () => ({
   PersistenceUnavailableError: class PersistenceUnavailableError extends Error {},
   createProjectRecord: (project: unknown) => createProjectRecordMock(project),
+  deleteProjectRecord: (projectId: string) => deleteProjectRecordMock(projectId),
+  importProjectCues: (projectId: string, cues: unknown) =>
+    importProjectCuesMock(projectId, cues),
+  listDeletedProjects: () => listDeletedProjectsMock(),
   listProjects: () => listProjectsMock(),
   loadProjectCues: (projectId: string) => loadProjectCuesMock(projectId),
+  renameProjectRecord: (projectId: string, title: string) =>
+    renameProjectRecordMock(projectId, title),
+  restoreProjectRecord: (projectId: string) => restoreProjectRecordMock(projectId),
   saveProjectCues: (projectId: string, cues: unknown) =>
     saveProjectCuesMock(projectId, cues),
 }));
@@ -69,7 +81,12 @@ describe("useProjectStore", () => {
     listenTranscriptionMock.mockReset().mockResolvedValue(() => {});
     transcribeProjectMock.mockReset();
     createProjectRecordMock.mockReset().mockResolvedValue(undefined);
+    deleteProjectRecordMock.mockReset().mockResolvedValue(undefined);
+    importProjectCuesMock.mockReset().mockResolvedValue(1);
+    listDeletedProjectsMock.mockReset().mockResolvedValue([]);
     listProjectsMock.mockReset().mockResolvedValue([]);
+    renameProjectRecordMock.mockReset().mockResolvedValue(undefined);
+    restoreProjectRecordMock.mockReset().mockResolvedValue(undefined);
     loadProjectCuesMock.mockReset().mockResolvedValue([]);
     saveProjectCuesMock.mockReset().mockResolvedValue(undefined);
   });
@@ -166,6 +183,120 @@ describe("useProjectStore", () => {
     expect(state.cues[0].chinese).toBe("你好。");
     expect(state.saveError).toContain("字幕没有写入本地数据库");
     expect(state.saveError).toContain("database is locked");
+  });
+
+  it("deletes a project and clears the cues it had open", async () => {
+    useProjectStore.setState({
+      projects: [project],
+      cues: [cue("c-1", 1, "こんにちは。")],
+      activeProjectId: "project-1",
+    });
+
+    await useProjectStore.getState().removeProject("project-1");
+
+    expect(deleteProjectRecordMock).toHaveBeenCalledWith("project-1");
+    const state = useProjectStore.getState();
+    expect(state.projects).toEqual([]);
+    expect(state.cues).toEqual([]);
+    expect(state.activeProjectId).toBe("");
+  });
+
+  it("shows the trash the database holds after a delete", async () => {
+    useProjectStore.setState({ projects: [project], trash: [] });
+    listDeletedProjectsMock.mockResolvedValue([project]);
+
+    await useProjectStore.getState().removeProject("project-1");
+
+    // The trash is read back, not assembled from the removed list entry.
+    expect(listDeletedProjectsMock).toHaveBeenCalledTimes(1);
+    const state = useProjectStore.getState();
+    expect(state.projects).toEqual([]);
+    expect(state.trash).toEqual([project]);
+  });
+
+  it("reads the trash from the database and reports a failed read", async () => {
+    listDeletedProjectsMock.mockResolvedValue([project]);
+    await useProjectStore.getState().loadTrash();
+    expect(useProjectStore.getState().trash).toEqual([project]);
+
+    listDeletedProjectsMock.mockRejectedValue(new Error("database is locked"));
+    await useProjectStore.getState().loadTrash();
+    const state = useProjectStore.getState();
+    expect(state.trash).toEqual([]);
+    expect(state.trashError).toContain("database is locked");
+  });
+
+  it("restores a project and refreshes both lists", async () => {
+    useProjectStore.setState({ projects: [], trash: [project] });
+    listProjectsMock.mockResolvedValue([project]);
+
+    await useProjectStore.getState().restoreProject("project-1");
+
+    expect(restoreProjectRecordMock).toHaveBeenCalledWith("project-1");
+    const state = useProjectStore.getState();
+    expect(state.projects).toEqual([project]);
+    expect(state.trash).toEqual([]);
+  });
+
+  it("imports cues, then shows what the database stored instead of the parsed list", async () => {
+    useProjectStore.setState({ projects: [project], activeProjectId: "project-1", cues: [] });
+    importProjectCuesMock.mockResolvedValue(2);
+    loadProjectCuesMock.mockResolvedValue([cue("c-9", 1, "こんにちは。")]);
+
+    const count = await useProjectStore.getState().importSubtitleCues("project-1", [
+      { startMs: 0, endMs: 1_000, japanese: "はい", chinese: "是" },
+      { startMs: 2_000, endMs: 3_000, japanese: "いいえ", chinese: "" },
+    ]);
+
+    expect(count).toBe(2);
+    const [projectId, sent] = importProjectCuesMock.mock.calls[0] as [
+      string,
+      SubtitleCue[],
+    ];
+    expect(projectId).toBe("project-1");
+    expect(sent.map((row) => row.order)).toEqual([1, 2]);
+    expect(sent[0].status).toBe("needs_review");
+    expect(loadProjectCuesMock).toHaveBeenCalledWith("project-1");
+    expect(useProjectStore.getState().cues).toEqual([cue("c-9", 1, "こんにちは。")]);
+  });
+
+  it("refuses an empty import before writing anything", async () => {
+    await expect(
+      useProjectStore.getState().importSubtitleCues("project-1", []),
+    ).rejects.toThrow("没有可导入的字幕");
+    expect(importProjectCuesMock).not.toHaveBeenCalled();
+  });
+
+  it("keeps the row when the delete fails", async () => {
+    useProjectStore.setState({ projects: [project] });
+    deleteProjectRecordMock.mockRejectedValue(new Error("database is locked"));
+
+    await expect(useProjectStore.getState().removeProject("project-1")).rejects.toThrow(
+      "database is locked",
+    );
+    expect(useProjectStore.getState().projects).toEqual([project]);
+  });
+
+  it("renames a project and keeps its cues and original title", async () => {
+    useProjectStore.setState({ projects: [project] });
+
+    await useProjectStore.getState().renameProject("project-1", "  第4话（修订）  ");
+
+    expect(renameProjectRecordMock).toHaveBeenCalledWith("project-1", "第4话（修订）");
+    const stored = useProjectStore.getState().projects[0];
+    expect(stored.title).toBe("第4话（修订）");
+    expect(stored.originalTitle).toBe("夜明けのオフィス 第4話");
+    expect(stored.cueCount).toBe(0);
+  });
+
+  it("refuses an empty name before writing", async () => {
+    useProjectStore.setState({ projects: [project] });
+
+    await expect(
+      useProjectStore.getState().renameProject("project-1", "   "),
+    ).rejects.toThrow("不能为空");
+    expect(renameProjectRecordMock).not.toHaveBeenCalled();
+    expect(useProjectStore.getState().projects[0].title).toBe("夜明けのオフィス 第4話");
   });
 
   it("refuses to recognise in the browser preview without faking progress", async () => {
