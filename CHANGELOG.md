@@ -12,12 +12,14 @@
 
 ### 验证
 
-- `npx tsc -b` 退出码 0；`npm run build` 退出码 0（347.08 kB / gzip 109.06 kB）。
+- 本机：`npx tsc -b` 退出码 0；`npm run build` 退出码 0（347.08 kB / gzip 109.06 kB）。
+- CI 打包：tag `v0.1.1` 的 `Build bundles` run `47254637677` 结论 **success**。`Windows exe` 的 `Pre-create ort-sys build dirs` / `Build NSIS installer` / `upload-artifact` 三步全部 success，artifact **`koesub-studio-windows-exe`（8,334,464 B）**；`macOS dmg` 同样 success（`koesub-studio-macos-dmg`，11,032,685 B）。v0.1.0 的 `Build bundles`（run `47115224909`）是 failure。
 
 ### 未验证 / 限制
 
-- Windows 上是否真的修好：本机只有 macOS，结论来自该 crate 的已知问题，要等 tag `v0.1.1` 触发的 `Build bundles` 跑完才算验证；`gh` 未登录，本轮读不到 CI 日志，也下载不了 artifact。
-- `cargo test --lib` / `cargo build --lib` 本轮未重跑：Rust 代码未改，只改了版本号与 workflow。
+- **CI 的 Windows 测试仍然红**：同 commit 的 `CI` run `47254628854` 里 `Test (windows-latest)` 仍停在 `Rust unit tests`（exit code 1），`Test (macos-latest)` success。release 编译 + NSIS 打包在同一 commit 上通过，所以链接层面的问题已不在，剩下的是 `cargo test --lib` 运行时某个测试在 Windows 上失败；日志需仓库权限（`403`），本轮没有定位到具体断言。
+- NSIS 产物内的文件名未确认（artifact 下载需认证）：按 Tauri 命名规则预期 `KoeSub Studio_0.1.1_x64-setup.exe`。两个产物均未下载、未启动。
+- `cargo test --lib` / `cargo build --lib` 本轮未在本机重跑：Rust 代码未改，只改了版本号与 workflow。
 
 ## [Unreleased] — 2026-12-03（修复 Windows 找不到已安装的可执行文件）
 

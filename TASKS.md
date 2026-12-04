@@ -2,7 +2,7 @@
 
 > 更新时间：2026-12-04
 > 当前阶段：**v0.1 核心识别链路**
-> 状态：**IN_PROGRESS**（代码完成，构建与测试通过；真实日语识别已实测；macOS 上识别与翻译的 GPU 路径已用真实权重实测；自动化测试 15 文件 / 90 项前端 + 89 项 Rust；CI 第二次跑 macOS 全绿、Windows 停在 `cargo test --lib`；已按 `ort-sys` build-dir 已知问题在 cargo 前补 `mkdir` 步骤并升到 `v0.1.1`，等 tag 触发的 `Build bundles` 验证；Windows 可执行文件名已修，等待实机；界面等待人工走查）
+> 状态：**IN_PROGRESS**（代码完成，构建与测试通过；真实日语识别已实测；macOS 上识别与翻译的 GPU 路径已用真实权重实测；自动化测试 15 文件 / 90 项前端 + 89 项 Rust；**v0.1.1 的 `Build bundles` 两个 job 全绿：Windows `.exe` artifact 8.33 MB、macOS `.dmg` 11.03 MB**；CI 的 `Test (windows-latest)` 仍停在 `cargo test --lib`，日志需认证未定位；Windows 可执行文件名已修，等待实机；界面等待人工走查）
 > 验收状态（已验证 / 待人工）：见 [`docs/verification/MACOS_V0_1.md`](docs/verification/MACOS_V0_1.md)
 
 ## 当前结论
@@ -16,8 +16,10 @@
 - 改动：`ci.yml`（`cargo test --lib` 之前，`if: runner.os == 'Windows'`）与 `build.yml`（`windows-exe` job，`tauri:build` 之前）各加一步 `mkdir -p src-tauri/target/{debug,release}/build/{examples,deps}`；两步都 `shell: bash`，因为 Windows runner 默认的 PowerShell 不认 `-p` 与 brace 展开。macOS 分支不加这一步，行为不变。
 - 版本升到 `0.1.1`：`package.json` / `package-lock.json`、`src-tauri/Cargo.toml` / `Cargo.lock`、`src-tauri/tauri.conf.json`，让 tag `v0.1.1` 打出来的 NSIS 文件名也是 `0.1.1`（预期 `KoeSub Studio_0.1.1_x64-setup.exe`）。
 - 验证：`npx tsc -b` 退出码 0、`npm run build` 退出码 0（347.08 kB / gzip 109.06 kB）。
-- 未验证：Windows 实机与 CI；`cargo test --lib` / `cargo build --lib` 本轮未重跑（Rust 代码未改，只改了版本号与 workflow）。
-- 下一次第一件事：`gh auth login` 后看 tag `v0.1.1` 的 `Build bundles` 两个 job；若 `windows-exe` 仍失败，先读它的失败步骤再改，不要继续猜。
+- **CI 打包实测通过**：tag `v0.1.1` 触发的 `Build bundles` run `47254637677` 结论 **success**。`Windows exe` 的 `Pre-create ort-sys build dirs`（success）→ `Build NSIS installer`（success）→ `upload-artifact`（success），artifact **`koesub-studio-windows-exe`（8,334,464 B）**；`macOS dmg` 也 success（`koesub-studio-macos-dmg`，11,032,685 B）。v0.1.0 同 tag 的 `Build bundles`（run `47115224909`）当时是 failure。
+- **但 CI 的 Windows 测试仍然红**：同 commit 的 `CI` run `47254628854` 的 `Test (windows-latest)` 仍停在 `Rust unit tests`（`Process completed with exit code 1`），而 `Pre-create ort-sys build dirs` 在这一步之前是 success。同一个 commit 的 release 编译 + NSIS 打包在 `Windows exe` job 里通过，所以 ort-sys / ONNX Runtime 的链接失败已经不在；剩下的是 `cargo test --lib` 运行时某个测试在 Windows 上失败，**具体是哪一项未定位**（job 日志 403、artifact 下载 401、annotations 只有 exit code 1，`gh` 未登录）。
+- 未验证：NSIS 产物内文件名（预期 `KoeSub Studio_0.1.1_x64-setup.exe`，要登录才能下载确认）；产物未在 Windows 上安装或启动；`cargo test --lib` / `cargo build --lib` 本轮未在本机重跑。
+- 下一次第一件事：`gh auth login` 后 `gh run view 47254628854 --log-failed` 读出 `Test (windows-latest)` 的失败断言，再决定改代码还是改测试；不要在黑灯里猜。
 
 ## 2026-12-03 CI 第二次跑 + Windows 可执行文件名修复
 

@@ -6,7 +6,9 @@
 - 修复：`ci.yml` 在 `cargo test --lib` 之前、`build.yml` 在 `tauri:build` 之前各加一步 `mkdir -p src-tauri/target/{debug,release}/build/{examples,deps}`。两步都显式 `shell: bash`（Windows runner 默认 PowerShell，`-p` 和 brace 展开都不认）；`ci.yml` 的这一步加 `if: runner.os == 'Windows'`，macOS 分支行为不变。
 - 版本：`package.json`、`package-lock.json`、`src-tauri/Cargo.toml`、`src-tauri/Cargo.lock`、`src-tauri/tauri.conf.json` 由 `0.1.0` 升到 `0.1.1`，与发布 tag 对齐；否则 NSIS 产物文件名仍是 `0.1.0`。
 - 本机验证：`npx tsc -b` 退出码 0；`npm run build` 退出码 0（`dist/assets/index--b4VkPdM.js` 347.08 kB / gzip 109.06 kB）。
-- 未验证：本机是 macOS，跑不了 Windows runner；本轮只改 CI 步骤与版本号，Rust 代码未动，因此 `cargo test --lib` / `cargo build --lib` 未重跑。Windows 是否真的修好、NSIS 是否产出 `.exe`，要等 tag `v0.1.1` 触发的 `Build bundles` 跑完才有结论。`gh auth status` 显示未登录，本轮无法读 run 日志或下载 artifact，结论来自上游已知问题而不是本轮从 CI 日志确认的。
+- CI 打包结果（tag `v0.1.1` → `Build bundles` run `47254637677`，commit `0881e04`）：**run 结论 success，两个 job 全绿**。`Windows exe`：第 7 步 `Pre-create ort-sys build dirs` success（`shell: bash` 的 `mkdir -p` 与 brace 展开在 `windows-latest` 上可用），第 8 步 `Build NSIS installer` success，第 9 步 `upload-artifact` success，artifact **`koesub-studio-windows-exe` 8,334,464 B**；`macOS dmg` success，artifact `koesub-studio-macos-dmg` 11,032,685 B。同一个 tag 下的 v0.1.0（run `47115224909`）当时是 failure，本轮唯一改动就是这一步和版本号。
+- **CI 的 Windows 测试仍然红**：同 commit 的 `CI` run `47254628854` 里 `Test (macos-latest)` success，`Test (windows-latest)` 仍 failure，停在 `Rust unit tests`（`Process completed with exit code 1`），而 `Pre-create ort-sys build dirs` 在该 job 里也是 success。同一个 commit 在 `Windows exe` job 里 release 编译加 NSIS 打包都通过，说明 `ort-sys` / ONNX Runtime 的链接失败已经不再出现；剩下的失败发生在 `cargo test --lib` 的 **运行**阶段，是某个测试在 Windows 上断言失败。**具体是哪一个仍未定位**：`GET /repos/.../actions/jobs/<id>/logs` 未认证返回 `403 Must have admin rights`，artifact 下载返回 `401 Requires authentication`，job 的 annotations 只有一句 `Process completed with exit code 1`（`gh auth status` 仍是未登录）。
+- 未验证：NSIS 产物里的文件名（artifact 要认证才能下载；按 Tauri 命名规则预期 `KoeSub Studio_0.1.1_x64-setup.exe`）；两个产物都没有解压或启动过；`cargo test --lib` / `cargo build --lib` 本轮没在本机重跑（Rust 代码未改）。
 
 ## 2026-12-02 — large-v3 权重 SHA-256 实测
 
